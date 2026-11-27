@@ -61,6 +61,7 @@ static void ui_inventory_name(const char *text, size_t len, float x, float y, fl
     /* y is the row top: center the complete scaled glyph cell vertically. */
     y += (32.0f - FONT_CELL_H * scale) * 0.5f;
     p = text; color = 0;
+    FontRun run = {0, 0};
     while (p < end) {
         const uint8_t *rec;
         int slot, adv;
@@ -70,9 +71,7 @@ static void ui_inventory_name(const char *text, size_t len, float x, float y, fl
         if (!rec) rec = font_find_glyph('?');
         if (!rec) continue;
         slot = read_u16_le(rec + 5); adv = rec[7];
-        bind_font_page_color(rec[4], 255, 255, 255);
-        sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-        sceGuTexFilter(GU_LINEAR, GU_LINEAR);
+        font_run_glyph(&run, rec[4]);
         tint = 0xff000000u | g_text_palette[color][0] |
             (g_text_palette[color][1] << 8) | (g_text_palette[color][2] << 16);
         draw_bound_rect_color((slot % FONT_COLS) * FONT_CELL_W,

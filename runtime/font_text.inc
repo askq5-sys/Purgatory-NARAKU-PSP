@@ -7,6 +7,9 @@
 
 #include "russian.inc"
 
+/* The colour the CLUT currently holds; -1 until it has been written back. */
+static int32_t g_font_clut_rgb = -1;
+
 static int init_runtime_font(void)
 {
     char path[192];
@@ -29,6 +32,7 @@ static int init_runtime_font(void)
 
     for (i = 0; i < 256; ++i)
         g_font.clut[i] = ((uint32_t)i << 24) | 0x00FFFFFFu;
+    g_font_clut_rgb = -1;
 
     for (i = 0; i < g_font.page_count; ++i) {
         snprintf(path, sizeof(path), ASSET_ROOT "font_page%d.t8", i);
@@ -103,16 +107,20 @@ static const uint8_t g_text_palette[32][3] = {
 static void bind_font_page_color(int page, int r, int g, int b)
 {
     int i;
+    int32_t rgb = (int32_t)(((uint32_t)(b & 255) << 16) |
+                            ((uint32_t)(g & 255) << 8) | (uint32_t)(r & 255));
     if (page < 0 || page >= g_font.page_count || !g_font.pages[page]) return;
-    for (i = 0; i < 256; ++i)
-        g_font.clut[i] = ((uint32_t)i << 24) |
-                         ((uint32_t)(b & 255) << 16) |
-                         ((uint32_t)(g & 255) << 8) |
-                         (uint32_t)(r & 255);
-    /* Recolouring the CLUT happens in cached CPU memory.  Flush it before
+    /* The palette only changes with the colour, and every caller asks for
+     * white: fill and write it back once instead of for every glyph.
+     * Recolouring the CLUT happens in cached CPU memory.  Flush it before
      * handing the palette to the GU; otherwise the PSP can keep using the
      * previous white palette and \\c[n] escapes look uncoloured. */
-    sceKernelDcacheWritebackRange(g_font.clut, sizeof(g_font.clut));
+    if (rgb != g_font_clut_rgb) {
+        for (i = 0; i < 256; ++i)
+            g_font.clut[i] = ((uint32_t)i << 24) | (uint32_t)rgb;
+        sceKernelDcacheWritebackRange(g_font.clut, sizeof(g_font.clut));
+        g_font_clut_rgb = rgb;
+    }
     sceGuClutMode(GU_PSM_8888, 0, 0xFF, 0);
     sceGuClutLoad(32, g_font.clut);
     sceGuTexMode(GU_PSM_T8, 0, 0, GU_FALSE);
@@ -121,7 +129,29 @@ static void bind_font_page_color(int page, int r, int g, int b)
     sceGuTexFilter(GU_NEAREST, GU_NEAREST);
 }
 
-static float draw_glyph_cp_color(uint32_t cp, float x, float y, int r, int g, int b)
+/* A run of tinted glyphs: the font page is bound and the tint state set
+ * only when the page changes, not for every glyph. Each glyph is still drawn
+ * with the same GU state as when it set everything up itself. */
+typedef struct { int started, page; } FontRun;
+
+static void font_run_glyph(FontRun *run, int page)
+{
+    if (run->started && run->page == page) return;
+    bind_font_page_color(page, 255, 255, 255);
+    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
+    sceGuTexFilter(GU_LINEAR, GU_LINEAR);
+    run->started = 1;
+    run->page = page;
+}
+
+static void font_run_end(const FontRun *run)
+{
+    if (!run->started) return;
+    sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
+    sceGuTexFilter(GU_NEAREST, GU_NEAREST);
+}
+
+static float draw_glyph_cp_color(FontRun *run, uint32_t cp, float x, float y, int r, int g, int b)
 {
     const uint8_t *rec = font_find_glyph(cp);
     int page;
@@ -144,17 +174,13 @@ static float draw_glyph_cp_color(uint32_t cp, float x, float y, int r, int g, in
      * unreliable on real PSP/GU and PPSSPP: \c[n] escapes parsed correctly,
      * but the cached white palette could still win.  Vertex modulation is the
      * same colour path used by the rest of the renderer and is deterministic. */
-    bind_font_page_color(page, 255, 255, 255);
-    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-    sceGuTexFilter(GU_LINEAR, GU_LINEAR);
+    font_run_glyph(run, page);
     draw_bound_rect_color(
         (float)sx, (float)sy, (float)adv, (float)FONT_CELL_H,
         x, y + 3.5f, adv * 0.75f, FONT_CELL_H * 0.75f,
         0xFF000000u | ((uint32_t)(b & 255) << 16) |
         ((uint32_t)(g & 255) << 8) | (uint32_t)(r & 255)
     );
-    sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
-    sceGuTexFilter(GU_NEAREST, GU_NEAREST);
     return adv * 0.75f;
 }
 
@@ -493,6 +519,7 @@ static void draw_utf8_wrapped(
     int line = 0;
     int color_index = 0;
     int in_word = 0;
+    FontRun run = {0, 0};
 
     while (p < end && line < max_lines) {
         const char *before = p;
@@ -539,11 +566,12 @@ static void draw_utf8_wrapped(
             x += adv;
         } else {
             const uint8_t *rgb = g_text_palette[color_index];
-            x += (float)draw_glyph_cp_color(cp, x, y, rgb[0], rgb[1], rgb[2]);
+            x += (float)draw_glyph_cp_color(&run, cp, x, y, rgb[0], rgb[1], rgb[2]);
         }
 
         if (p == before) break;
     }
+    font_run_end(&run);
 }
 
 static void draw_naraku_window(float x, float y, float w, float h, int alpha)
@@ -599,6 +627,7 @@ static void draw_choice_text(int index, float x, float y)
 {
     const char *p = g_choice_labels[index], *end = p + g_choice_lengths[index];
     int color = 0;
+    FontRun run = {0, 0};
     while (p < end) {
         const uint8_t *rec;
         int slot, adv;
@@ -608,9 +637,7 @@ static void draw_choice_text(int index, float x, float y)
         if (!rec) rec = font_find_glyph('?');
         if (!rec) continue;
         slot = read_u16_le(rec + 5); adv = rec[7];
-        bind_font_page_color(rec[4], 255, 255, 255);
-        sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-        sceGuTexFilter(GU_LINEAR, GU_LINEAR);
+        font_run_glyph(&run, rec[4]);
         tint = 0xff000000u | g_text_palette[color][0] |
             (g_text_palette[color][1] << 8) | (g_text_palette[color][2] << 16);
         draw_bound_rect_color((slot % FONT_COLS) * FONT_CELL_W,
@@ -653,14 +680,13 @@ static void draw_runtime_number_overlay(void)
     if(!g_number_active)return;
     draw_naraku_window(x,y,w,36,g_window_opacity);
     draw_solid_rect(x+12+g_number_cursor*20,y+8,20,20,160,0,0,150);
+    FontRun run={0,0};
     for(i=1;i<g_number_digits;++i)divisor*=10;
     for(i=0;i<g_number_digits;++i) {
         const uint8_t *rec=font_find_glyph('0'+(g_number_value/divisor)%10);
         if(rec) {
             int slot=read_u16_le(rec+5),adv=rec[7];
-            bind_font_page_color(rec[4],255,255,255);
-            sceGuTexFunc(GU_TFX_MODULATE,GU_TCC_RGBA);
-            sceGuTexFilter(GU_LINEAR,GU_LINEAR);
+            font_run_glyph(&run,rec[4]);
             draw_bound_rect_color((slot%FONT_COLS)*FONT_CELL_W,(slot/FONT_COLS)*FONT_CELL_H,
                 adv,FONT_CELL_H,x+12+i*20+(20-adv*0.75f)*0.5f,y+7,adv*0.75f,FONT_CELL_H*0.75f,0xffffffffu);
         }
