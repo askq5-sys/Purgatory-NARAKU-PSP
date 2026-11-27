@@ -52,6 +52,6 @@ reproduces `assets/`. Later scripts reuse `prepare_world_v060.py`.
 `verify_parity_v056.py`, `verify_parity_v060.py` and `verify_v079.py` print
 the original game's values that the port reproduces, as a manual check.
 
-Superseded converters (`prepare_world_v010`–`v051`, the 0.0.x Map001 and
+Superseded converters (`prepare_world_v010`-`v051`, the 0.0.x Map001 and
 event scripts, older parity checks) were removed; they remain in the git
 history.

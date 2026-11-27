@@ -54,7 +54,7 @@ as a guarantee that every branch is free of bugs.
 
 Real PSP testing is still pending; reports are welcome.
 
-## Changes in 1.7.9–1.7.10
+## Changes in 1.7.9-1.7.10
 
 - Fixed a startup crash under PPSSPP JIT/IR by making the laser-trail
   reset independent of `memset`'s return value. The updated build was

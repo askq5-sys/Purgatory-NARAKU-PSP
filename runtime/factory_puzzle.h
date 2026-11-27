@@ -1,4 +1,4 @@
-/* The original timeout resets checkpoints 1–4 but leaves checkpoint 5 and
+/* The original timeout resets checkpoints 1-4 but leaves checkpoint 5 and
  * door progress armed. A failed sequence must restart from its first lever. */
 static void reset_factory_checkpoint_tail(int map_id,int event_id,int trigger)
 {

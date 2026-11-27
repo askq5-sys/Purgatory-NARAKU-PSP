@@ -46,7 +46,7 @@ print("Input size     :", len(data), "bytes")
 print("Header         :", data[:16].hex())
 
 # RPG Maker MV/MZ:
-# первые 16 байт — служебный заголовок.
+# первые 16 байт - служебный заголовок.
 # После него первые 16 байт настоящего файла XOR'ятся ключом.
 body = bytearray(data[16:])
 
