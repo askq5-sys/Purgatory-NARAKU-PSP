@@ -418,11 +418,17 @@ static void render_world(
     }
     {
         int r=g_world_tone_r,g=g_world_tone_g,b=g_world_tone_b;
-        /* Fixed-factor additive/subtractive passes preserve per-channel tone. */
-        sceGuBlendFunc(GU_ADD,GU_FIX,GU_FIX,0xFFFFFFFF,0xFFFFFFFF);
-        draw_solid_rect(0,0,SCREEN_W,SCREEN_H,r>0?r:0,g>0?g:0,b>0?b:0,255);
-        sceGuBlendFunc(GU_REVERSE_SUBTRACT,GU_FIX,GU_FIX,0xFFFFFFFF,0xFFFFFFFF);
-        draw_solid_rect(0,0,SCREEN_W,SCREEN_H,r<0?-r:0,g<0?-g:0,b<0?-b:0,255);
+        /* Fixed-factor additive/subtractive passes preserve per-channel tone.
+         * A pass with a black colour adds or removes nothing: skip it rather
+         * than blend the whole screen with zero every frame. */
+        if (r > 0 || g > 0 || b > 0) {
+            sceGuBlendFunc(GU_ADD,GU_FIX,GU_FIX,0xFFFFFFFF,0xFFFFFFFF);
+            draw_solid_rect(0,0,SCREEN_W,SCREEN_H,r>0?r:0,g>0?g:0,b>0?b:0,255);
+        }
+        if (r < 0 || g < 0 || b < 0) {
+            sceGuBlendFunc(GU_REVERSE_SUBTRACT,GU_FIX,GU_FIX,0xFFFFFFFF,0xFFFFFFFF);
+            draw_solid_rect(0,0,SCREEN_W,SCREEN_H,r<0?-r:0,g<0?-g:0,b<0?-b:0,255);
+        }
         sceGuBlendFunc(GU_ADD,GU_SRC_ALPHA,GU_ONE_MINUS_SRC_ALPHA,0,0);
     }
 
