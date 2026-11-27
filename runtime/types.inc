@@ -34,6 +34,9 @@ typedef struct {
     int generation;
     size_t max_bytes;
     size_t fade_bytes;
+#ifdef NARAKU_PERF_HUD
+    unsigned long long queued;    /* perf HUD: when the sound was asked for */
+#endif
 } SeJob;
 
 typedef struct {

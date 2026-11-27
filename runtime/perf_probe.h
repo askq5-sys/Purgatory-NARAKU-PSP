@@ -8,9 +8,13 @@
 #ifdef NARAKU_PERF_HUD
 /* Pictures shown: from cache or prefetch (hit), after waiting for a running
  * prefetch (wait), read on the spot (miss); slowest Show Picture and
- * slowest message text build in the last second, in microseconds. */
+ * slowest message text build in the last second, in microseconds.
+ * Sound effects: the longest delay in the last second from asking for one
+ * to its first sound (file open and first read), and how many were lost
+ * since startup because no audio channel was free or the file failed. */
 static unsigned int g_perf_pic_hit, g_perf_pic_wait, g_perf_pic_miss;
 static unsigned int g_perf_pic_us_max, g_perf_text_us_max;
+static volatile unsigned int g_perf_se_us_max, g_perf_se_lost;
 #define PERF_COUNT(counter) (++(counter))
 #define PERF_TIME_BEGIN(name) unsigned long long perf_t0_##name = sceKernelGetSystemTimeWide()
 #define PERF_TIME_END(name, max) do { \

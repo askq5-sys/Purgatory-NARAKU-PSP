@@ -8,7 +8,8 @@
  * many reads since startup took longer than a buffer plays (audible gaps),
  * pictures shown since startup as cache hit / waited for prefetch / read on
  * the spot, the slowest Show Picture and the slowest message text build in
- * the last second (runtime/perf_probe.h).
+ * the last second, and the longest sound effect delay in the last second
+ * with the sound effects lost since startup (runtime/perf_probe.h).
  * The map number helps to report where something happened; menus (title,
  * inventory, save/load) count as their own frames and show "Menu".
  * "heap" is the memory malloc hands out now and the most it has taken from
@@ -55,11 +56,12 @@ static void perf_frame_done(int map_id)
             g_perf_work_max / 1000, g_perf_work_max % 1000 / 100,
             heap / 1024, g_perf_heap_peak / 1024);
         g_perf_text2_len = snprintf(g_perf_text2, sizeof(g_perf_text2),
-            "music %u.%ums gaps %u pic %u/%u/%u %ums text %ums",
+            "music %u.%ums gaps %u pic %u/%u/%u %ums text %ums se %ums/%u",
             g_perf_bgm_read_max / 1000, g_perf_bgm_read_max % 1000 / 100, g_perf_bgm_late,
             g_perf_pic_hit, g_perf_pic_wait, g_perf_pic_miss,
-            g_perf_pic_us_max / 1000, g_perf_text_us_max / 1000);
-        g_perf_bgm_read_max = g_perf_pic_us_max = g_perf_text_us_max = 0;
+            g_perf_pic_us_max / 1000, g_perf_text_us_max / 1000,
+            g_perf_se_us_max / 1000, g_perf_se_lost);
+        g_perf_bgm_read_max = g_perf_pic_us_max = g_perf_text_us_max = g_perf_se_us_max = 0;
         if (g_perf_text2_len < 0) g_perf_text2_len = 0;
         if (g_perf_text2_len >= (int)sizeof(g_perf_text2)) g_perf_text2_len = (int)sizeof(g_perf_text2) - 1;
         if (g_perf_text_len < 0) g_perf_text_len = 0;

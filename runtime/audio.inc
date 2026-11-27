@@ -126,12 +126,16 @@ static int se_thread(SceSize args, void *argp)
     job = (SeJob *)argp;
     generation = job->generation;
     memset(&reader, 0, sizeof(reader));
-    if (!pcm_reader_open(&reader, job->path)) sceKernelExitDeleteThread(0);
+    if (!pcm_reader_open(&reader, job->path)) {
+        PERF_COUNT(g_perf_se_lost);
+        sceKernelExitDeleteThread(0);
+    }
 
     channel = sceAudioChReserve(
         PSP_AUDIO_NEXT_CHANNEL, AUDIO_FRAMES, PSP_AUDIO_FORMAT_STEREO
     );
     if (channel < 0) {
+        PERF_COUNT(g_perf_se_lost);
         pcm_reader_close(&reader);
         sceKernelExitDeleteThread(0);
     }
@@ -174,6 +178,12 @@ static int se_thread(SceSize args, void *argp)
             int vol = PSP_AUDIO_VOLUME_MAX * g_se_volume / 100;
             if (vol < 0) vol = 0;
             if (vol > PSP_AUDIO_VOLUME_MAX) vol = PSP_AUDIO_VOLUME_MAX;
+#ifdef NARAKU_PERF_HUD
+            if (!bytes_played) {
+                unsigned int us = (unsigned int)(sceKernelGetSystemTimeWide() - job->queued);
+                if (us > g_perf_se_us_max) g_perf_se_us_max = us;
+            }
+#endif
             sceAudioOutputBlocking(channel, vol, buffer);
         }
         bytes_played += got;
@@ -197,11 +207,14 @@ static void play_se_async_limited(const char *path, size_t max_bytes, size_t fad
     strncpy(job.path, path, sizeof(job.path) - 1);
     job.max_bytes = max_bytes;
     job.fade_bytes = fade_bytes;
+#ifdef NARAKU_PERF_HUD
+    job.queued = sceKernelGetSystemTimeWide();
+#endif
 
     thid = sceKernelCreateThread(
         "NARAKU SE", se_thread, 0x13, 0x2000, 0, NULL
     );
-    if (thid >= 0) sceKernelStartThread(thid, sizeof(job), &job);
+    if (thid < 0 || sceKernelStartThread(thid, sizeof(job), &job) < 0) PERF_COUNT(g_perf_se_lost);
 }
 
 static void play_se_async(const char *path)
