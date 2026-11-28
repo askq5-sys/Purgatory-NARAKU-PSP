@@ -129,6 +129,9 @@ static size_t naud_reader_read(PcmReader *reader, uint8_t *dst, size_t bytes)
 {
     const NaudHeader *h = &reader->naud_header;
     size_t done = 0;
+#ifdef NARAKU_PERF_HUD
+    unsigned int decode_us = 0;
+#endif
     bytes &= ~(size_t)3;
     while (done < bytes) {
         size_t take;
@@ -143,8 +146,17 @@ static size_t naud_reader_read(PcmReader *reader, uint8_t *dst, size_t bytes)
             if (len > naud_max_payload(h->channels, h->block_frames) ||
                 fread(reader->naud_payload, 1, len, reader->file) != len) break;
             frames = left < (uint32_t)h->block_frames ? (int)left : h->block_frames;
-            if (naud_decode_block(reader->naud_payload, len, h, frames, reader->naud_gain,
-                                  reader->naud_scratch, reader->naud_pcm) != frames) break;
+            {
+#ifdef NARAKU_PERF_HUD
+                unsigned long long t0 = sceKernelGetSystemTimeWide();
+#endif
+                int got = naud_decode_block(reader->naud_payload, len, h, frames, reader->naud_gain,
+                                            reader->naud_scratch, reader->naud_pcm);
+#ifdef NARAKU_PERF_HUD
+                decode_us += (unsigned int)(sceKernelGetSystemTimeWide() - t0);
+#endif
+                if (got != frames) break;
+            }
             reader->naud_len = frames * 4;
             reader->naud_pos = 0;
             reader->naud_done += (uint32_t)frames;
@@ -155,6 +167,10 @@ static size_t naud_reader_read(PcmReader *reader, uint8_t *dst, size_t bytes)
         reader->naud_pos += (int)take;
         done += take;
     }
+#ifdef NARAKU_PERF_HUD
+    g_perf_decode_us_sum += decode_us;
+    if (decode_us > g_perf_decode_us_max) g_perf_decode_us_max = decode_us;
+#endif
     return done;
 }
 

@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <malloc.h>
+#include "runtime/perf_probe.h"
 #include "runtime/compressed_assets.h"
 
 PSP_MODULE_INFO("NARAKU PSP", PSP_MODULE_USER, 1, 78);
@@ -21,7 +22,6 @@ PSP_MODULE_INFO("NARAKU PSP", PSP_MODULE_USER, 1, 78);
 #include "runtime/render_boundaries.h"
 #include "runtime/tone_gray.h"
 #include "runtime/vm_scan.h"
-#include "runtime/perf_probe.h"
 #ifdef NARAKU_SWIZZLE_TEXTURES
 #include "runtime/texture_swizzle.h"
 #endif

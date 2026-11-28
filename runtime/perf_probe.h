@@ -15,6 +15,11 @@
 static unsigned int g_perf_pic_hit, g_perf_pic_wait, g_perf_pic_miss;
 static unsigned int g_perf_pic_us_max, g_perf_text_us_max;
 static volatile unsigned int g_perf_se_us_max, g_perf_se_lost;
+/* Audio decoding (music and sound effects together): time spent in the
+ * NAUD decoder in the last second, and the longest one read (a music read
+ * is one 92.9 ms buffer). The audio threads run above the game thread, so
+ * this is CPU time a frame can lose. */
+static volatile unsigned int g_perf_decode_us_sum, g_perf_decode_us_max;
 #define PERF_COUNT(counter) (++(counter))
 #define PERF_TIME_BEGIN(name) unsigned long long perf_t0_##name = sceKernelGetSystemTimeWide()
 #define PERF_TIME_END(name, max) do { \

@@ -10,6 +10,8 @@
  * the spot, the slowest Show Picture and the slowest message text build in
  * the last second, and the longest sound effect delay in the last second
  * with the sound effects lost since startup (runtime/perf_probe.h).
+ * The third line shows the share of the last second the audio threads spent
+ * decoding music and sounds, and the longest single read.
  * The map number helps to report where something happened; menus (title,
  * inventory, save/load) count as their own frames and show "Menu".
  * "heap" is the memory malloc hands out now and the most it has taken from
@@ -21,8 +23,8 @@
 #include <malloc.h>
 static unsigned long long g_perf_after_vblank, g_perf_window_start;
 static unsigned int g_perf_frames, g_perf_work_sum, g_perf_work_max;
-static char g_perf_text[96], g_perf_text2[96];
-static int g_perf_text_len, g_perf_text2_len;
+static char g_perf_text[96], g_perf_text2[96], g_perf_text3[64];
+static int g_perf_text_len, g_perf_text2_len, g_perf_text3_len;
 static unsigned int g_perf_heap_peak;
 
 static void perf_after_vblank(void)
@@ -61,7 +63,17 @@ static void perf_frame_done(int map_id)
             g_perf_pic_hit, g_perf_pic_wait, g_perf_pic_miss,
             g_perf_pic_us_max / 1000, g_perf_text_us_max / 1000,
             g_perf_se_us_max / 1000, g_perf_se_lost);
+        {
+            /* tenths of a percent of the window */
+            unsigned int share = (unsigned int)((unsigned long long)g_perf_decode_us_sum * 1000ull / elapsed);
+            g_perf_text3_len = snprintf(g_perf_text3, sizeof(g_perf_text3),
+                "audio decode %u.%u%% CPU, longest %u.%u ms", share / 10, share % 10,
+                g_perf_decode_us_max / 1000, g_perf_decode_us_max % 1000 / 100);
+            if (g_perf_text3_len < 0) g_perf_text3_len = 0;
+            if (g_perf_text3_len >= (int)sizeof(g_perf_text3)) g_perf_text3_len = (int)sizeof(g_perf_text3) - 1;
+        }
         g_perf_bgm_read_max = g_perf_pic_us_max = g_perf_text_us_max = g_perf_se_us_max = 0;
+        g_perf_decode_us_sum = g_perf_decode_us_max = 0;
         if (g_perf_text2_len < 0) g_perf_text2_len = 0;
         if (g_perf_text2_len >= (int)sizeof(g_perf_text2)) g_perf_text2_len = (int)sizeof(g_perf_text2) - 1;
         if (g_perf_text_len < 0) g_perf_text_len = 0;
@@ -74,10 +86,12 @@ static void perf_frame_done(int map_id)
 static void perf_hud_draw(void)
 {
     if (g_perf_text_len <= 0) return;
-    draw_solid_rect(0.0f, 0.0f, (float)SCREEN_W, 30.0f, 0, 0, 0, 170);
+    draw_solid_rect(0.0f, 0.0f, (float)SCREEN_W, 44.0f, 0, 0, 0, 170);
     draw_utf8_wrapped(g_perf_text, (size_t)g_perf_text_len, 4.0f, 2.0f, (float)SCREEN_W - 4.0f, 1);
     if (g_perf_text2_len > 0)
         draw_utf8_wrapped(g_perf_text2, (size_t)g_perf_text2_len, 4.0f, 16.0f, (float)SCREEN_W - 4.0f, 1);
+    if (g_perf_text3_len > 0)
+        draw_utf8_wrapped(g_perf_text3, (size_t)g_perf_text3_len, 4.0f, 30.0f, (float)SCREEN_W - 4.0f, 1);
 }
 #else
 static inline void perf_after_vblank(void) {}
