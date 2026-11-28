@@ -63,6 +63,11 @@ with tempfile.TemporaryDirectory() as td:
     noise = rng.integers(-20000, 20000, size=(3001, 2))
     write(d / 'se_noise.pcm', noise)                             # incompressible -> verbatim blocks
     write(d / 'se_plain.pcm', noise[:100])                       # no .nau: read as is
+    clicks = np.zeros((5000, 2), dtype=np.int64)                 # near-silence with full-scale clicks:
+    clicks[::97] = [32767, -32768]                               # Rice runs far longer than 32 bits
+    clicks[1::389] = [-32768, 32767]
+    clicks[2000:2100] = rng.integers(-3, 3, size=(100, 2))
+    write(d / 'se_clicks.pcm', clicks)
     lines = []
     P.convert(d, report=lines.append)
     assert P.convert(d, report=lines.append) == 0, 'converting again does nothing'
@@ -104,6 +109,7 @@ with tempfile.TemporaryDirectory() as td:
     assert got_quiet.shape == quiet.shape and np.abs(got_quiet - quiet).max() <= 1
     assert np.array_equal(play('se_exact_1000'), np.stack([mono, mono], axis=1))
     assert np.array_equal(play('se_noise'), noise)
+    assert np.array_equal(play('se_clicks'), clicks), 'long Rice runs decode exactly'
     assert np.array_equal(play('se_plain'), noise[:100]), '.pcm without .nau still plays'
     # Extreme values and mid/side: full-scale opposite channels stay exact.
     edge = np.array([[32767, -32768], [-32768, 32767], [0, -1], [-1, 0]] * 700, dtype=np.int16)

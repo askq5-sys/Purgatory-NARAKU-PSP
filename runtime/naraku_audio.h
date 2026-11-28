@@ -88,13 +88,65 @@ static inline int32_t naud_predict(const int32_t *s, int i, int order)
     }
 }
 
+/* Rice residuals of one channel with a fixed predictor. The bit reader keeps
+ * up to 32 bits in `acc`, next bit at the top and zeros below the valid
+ * ones, and is refilled once per sample; a unary run is counted with
+ * count-leading-zeros (one clz instruction on the PSP) instead of bit by
+ * bit, and the previous samples stay in registers. */
+#define NAUD_REFILL() \
+    while (nbits <= 24 && in < end) { acc |= (uint32_t)*in++ << (24 - nbits); nbits += 8; }
+
+#define NAUD_RICE_LOOP(PREDICT, SHIFT) \
+    for (; i < frames; ++i) { \
+        uint32_t q, u; \
+        int32_t v; \
+        NAUD_REFILL(); \
+        if (acc) { \
+            int z = __builtin_clz(acc); \
+            q = (uint32_t)z; \
+            acc = (acc << z) << 1; \
+            nbits -= z + 1; \
+        } else { \
+            /* a run longer than the bits at hand */ \
+            q = 0; \
+            for (;;) { \
+                if (!nbits) return 0; \
+                q += (uint32_t)nbits; \
+                nbits = 0; \
+                if (q > (1u << 20)) return 0; \
+                NAUD_REFILL(); \
+                if (acc) { \
+                    int z = __builtin_clz(acc); \
+                    q += (uint32_t)z; \
+                    acc = (acc << z) << 1; \
+                    nbits -= z + 1; \
+                    break; \
+                } \
+            } \
+        } \
+        u = q << k; \
+        if (k) { \
+            if (nbits < k) { \
+                NAUD_REFILL(); \
+                if (nbits < k) return 0; \
+            } \
+            u |= acc >> (32 - k); \
+            acc <<= k; \
+            nbits -= k; \
+        } \
+        v = (PREDICT) + (int32_t)((u & 1u) ? ~(u >> 1) : (u >> 1)); \
+        SHIFT; \
+        s[i] = v; \
+    }
+
 /* Decodes one channel; returns bytes used, or 0 if the data is bad. */
 static inline size_t naud_decode_channel(const uint8_t *p, size_t len, int frames, int32_t *s)
 {
-    size_t pos = 2;
+    const uint8_t *in, *end = p + len;
     int order, k, i;
-    uint32_t bits = 0;
-    int have = 0;
+    uint32_t acc = 0;
+    int nbits = 0;
+    int32_t s1, s2, s3;
     if (len < 2) return 0;
     order = p[0];
     k = p[1];
@@ -106,81 +158,66 @@ static inline size_t naud_decode_channel(const uint8_t *p, size_t len, int frame
     }
     if (order > 3 || k > 24) return 0;
     if (order > frames) order = frames;
-    if (len < pos + (size_t)order * 4u) return 0;
-    for (i = 0; i < order; ++i, pos += 4)
-        s[i] = (int32_t)((uint32_t)p[pos] | ((uint32_t)p[pos + 1] << 8) |
-                         ((uint32_t)p[pos + 2] << 16) | ((uint32_t)p[pos + 3] << 24));
-    for (i = order; i < frames; ++i) {
-        uint32_t q = 0, u;
-        /* unary part: count zero bits up to the terminating one */
-        for (;;) {
-            if (!have) {
-                if (pos >= len) return 0;
-                bits = p[pos++];
-                have = 8;
-            }
-            if (bits & (1u << (have - 1))) { --have; break; }
-            --have;
-            if (++q > (1u << 20)) return 0;
-        }
-        u = q << k;
-        if (k) {
-            int need = k;
-            uint32_t low = 0;
-            while (need) {
-                int take;
-                if (!have) {
-                    if (pos >= len) return 0;
-                    bits = p[pos++];
-                    have = 8;
-                }
-                take = need < have ? need : have;
-                low = (low << take) | ((bits >> (have - take)) & ((1u << take) - 1u));
-                have -= take;
-                need -= take;
-            }
-            u |= low;
-        }
-        s[i] = naud_predict(s, i, order) + (int32_t)((u & 1u) ? ~(u >> 1) : (u >> 1));
+    if (len < 2u + (size_t)order * 4u) return 0;
+    in = p + 2;
+    for (i = 0; i < order; ++i, in += 4)
+        s[i] = (int32_t)((uint32_t)in[0] | ((uint32_t)in[1] << 8) |
+                         ((uint32_t)in[2] << 16) | ((uint32_t)in[3] << 24));
+    s1 = order > 0 ? s[order - 1] : 0;
+    s2 = order > 1 ? s[order - 2] : 0;
+    s3 = order > 2 ? s[order - 3] : 0;
+    i = order;
+    switch (order) {
+    case 0: NAUD_RICE_LOOP(0, (void)0) break;
+    case 1: NAUD_RICE_LOOP(s1, s1 = v) break;
+    case 2: NAUD_RICE_LOOP(2 * s1 - s2, (s2 = s1, s1 = v)) break;
+    default: NAUD_RICE_LOOP(3 * s1 - 3 * s2 + s3, (s3 = s2, s2 = s1, s1 = v)) break;
     }
-    return pos;
+    (void)s3;
+    /* Whole bytes still in the reader were not used. */
+    return (size_t)(in - p) - (size_t)(nbits >> 3);
 }
+
+#undef NAUD_RICE_LOOP
+#undef NAUD_REFILL
 
 /* Decodes one block payload into interleaved stereo; returns frames or 0. */
 static inline int naud_decode_block(const uint8_t *p, size_t len, const NaudHeader *h,
                                     int frames, int gain, int32_t *scratch, int16_t *out)
 {
-    int32_t *ch[2];
+    const int32_t *a = scratch, *b = scratch + h->block_frames;
     size_t pos = 1;
     int c, i, mode;
     if (!len || frames <= 0 || frames > h->block_frames) return 0;
     mode = p[0];
-    ch[0] = scratch;
-    ch[1] = scratch + h->block_frames;
     for (c = 0; c < h->channels; ++c) {
-        size_t used = naud_decode_channel(p + pos, len - pos, frames, ch[c]);
+        size_t used = naud_decode_channel(p + pos, len - pos, frames, scratch + c * h->block_frames);
         if (!used) return 0;
         pos += used;
     }
-    for (i = 0; i < frames; ++i) {
-        int32_t l, r;
-        if (h->channels == 1) {
-            l = r = ch[0][i];
-        } else if (mode == 1) {
-            int32_t side = ch[1][i];
-            int32_t mid = (int32_t)((uint32_t)ch[0][i] << 1) | (side & 1);
-            l = (mid + side) >> 1;
-            r = (mid - side) >> 1;
-        } else {
-            l = ch[0][i];
-            r = ch[1][i];
+    if (h->channels == 1) b = a;
+    if (h->channels == 2 && mode == 1) {
+        for (i = 0; i < frames; ++i) {
+            int32_t side = b[i];
+            int32_t mid = (int32_t)((uint32_t)a[i] << 1) | (side & 1);
+            int32_t l = (mid + side) >> 1, r = (mid - side) >> 1;
+            if (gain != NAUD_GAIN_ONE) {
+                l = (l * gain + 2048) >> 12;
+                r = (r * gain + 2048) >> 12;
+            }
+            out[2 * i] = (int16_t)naud_clamp16(l);
+            out[2 * i + 1] = (int16_t)naud_clamp16(r);
         }
-        if (gain != NAUD_GAIN_ONE) {
-            l = (l * gain + 2048) >> 12;
-            r = (r * gain + 2048) >> 12;
+    } else if (gain != NAUD_GAIN_ONE) {
+        for (i = 0; i < frames; ++i) {
+            out[2 * i] = (int16_t)naud_clamp16((a[i] * gain + 2048) >> 12);
+            out[2 * i + 1] = (int16_t)naud_clamp16((b[i] * gain + 2048) >> 12);
         }
-        out[2 * i] = (int16_t)naud_clamp16(l);
-        out[2 * i + 1] = (int16_t)naud_clamp16(r);
+    } else {
+        for (i = 0; i < frames; ++i) {
+            out[2 * i] = (int16_t)naud_clamp16(a[i]);
+            out[2 * i + 1] = (int16_t)naud_clamp16(b[i]);
+        }
     }
     return frames;
 }
