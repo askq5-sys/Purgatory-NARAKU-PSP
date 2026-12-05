@@ -122,13 +122,18 @@ then writes `naraku_log.txt` next to the EBOOT (the previous run's log is kept
 as `naraku_log_prev.txt`): firmware, clocks and memory at startup, every
 startup step, the HUD values once a second, each slow frame split into CPU,
 GE and memory stick time, files the game opens and how long that takes, map
-loads, pictures read, and lost sound effects.
+loads, pictures read, and lost sound effects. With `NARAKU_HUD=OFF` the counter
+is measured and logged but not drawn, so frames cost what they cost in the
+release.
 
 `NARAKU_SWIZZLE_TEXTURES=ON` (environment or `-D`) stores the map tile atlases, event sprite
 atlases, character atlases, A1 veil, fog and parallax in the GE block
 ("swizzled") layout, which the PSP samples faster. The pictures on screen are
 identical; a wrong layout would show as scrambled textures, also in PPSSPP.
-Off by default until it is measured on hardware.
+On a PSP-1000 this made map frames about three times faster (the diagnostic
+log measured 40-60 ms of GE time per frame without it, 10-17 ms with it), so
+the build scripts turn it on; `NARAKU_SWIZZLE_TEXTURES=OFF` builds the plain
+layout.
 
 Audio is stored as NAUD files (`runtime/naraku_audio.h`), compressed without
 loss: each block is predicted from the previous samples and the prediction

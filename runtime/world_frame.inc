@@ -513,8 +513,9 @@ static void render_world(
     }
 
     DIAG_GE_MARK(GE_OVERLAYS);
-    DIAG_GE_END(m->id);
     perf_hud_draw();
+    DIAG_GE_MARK(GE_HUD);
+    DIAG_GE_END(m->id);
     sceGuFinish();
     PERF_GE_SYNC();
     perf_frame_done(m->id);

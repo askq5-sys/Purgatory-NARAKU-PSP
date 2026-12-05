@@ -23,8 +23,11 @@ class MarketGameRootTests(unittest.TestCase):
         deploy = (ROOT / "tools/build_deploy.sh").read_text()
         self.assertIn('-DNARAKU_PERF_HUD=OFF', market)
         self.assertIn('-DNARAKU_BOOT_DIAGNOSTICS=OFF', market)
-        for option in ("PERF_HUD", "SWIZZLE_TEXTURES", "BOOT_DIAGNOSTICS"):
+        for option in ("PERF_HUD", "BOOT_DIAGNOSTICS"):
             self.assertIn(f'-DNARAKU_{option}="${{NARAKU_{option}:-OFF}}"', deploy)
+        # Swizzled textures are the measured default on hardware, also passed every time.
+        for script in (market, deploy):
+            self.assertIn('-DNARAKU_SWIZZLE_TEXTURES="${NARAKU_SWIZZLE_TEXTURES:-ON}"', script)
 
 
 if __name__ == "__main__":

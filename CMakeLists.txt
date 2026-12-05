@@ -6,6 +6,7 @@ option(NARAKU_COMPRESSED_ASSETS "Read DEFLATE-compressed texture/audio assets" O
 option(NARAKU_BOOT_DIAGNOSTICS "Show and log PSP startup checkpoints" OFF)
 option(NARAKU_PERF_HUD "Show FPS, frame work time and heap use on screen" OFF)
 option(NARAKU_SWIZZLE_TEXTURES "Store large textures in the GE block layout" OFF)
+option(NARAKU_HUD_HIDDEN "Measure as the perf HUD does but draw nothing on screen" OFF)
 option(NARAKU_DIAG_LOG "Write a diagnostic log to the memory stick (turns on the perf HUD)" OFF)
 set(NARAKU_GAME_DIR "NARAKU" CACHE STRING "Folder name under ms0:/PSP/GAME/")
 
@@ -34,6 +35,10 @@ endif()
 
 if(NARAKU_PERF_HUD OR NARAKU_DIAG_LOG)
     target_compile_definitions(${PROJECT_NAME} PRIVATE NARAKU_PERF_HUD=1)
+endif()
+
+if(NARAKU_HUD_HIDDEN)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE NARAKU_HUD_HIDDEN=1)
 endif()
 
 if(NARAKU_DIAG_LOG)

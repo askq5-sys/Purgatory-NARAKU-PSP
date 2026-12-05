@@ -37,10 +37,10 @@ static unsigned int g_perf_slow_lines;   /* slow frames logged in this second */
  * one frame waits for the GE after each layer, so the time between marks is
  * that layer's drawing; the frame is logged as "ge layers". */
 enum { GE_CLEAR, GE_TILES_LOW, GE_ACTORS, GE_TILES_HIGH, GE_EFFECTS, GE_PICS_LOW,
-       GE_A1, GE_FOG, GE_PICS_HIGH, GE_OVERLAYS, GE_LAYERS };
+       GE_A1, GE_FOG, GE_PICS_HIGH, GE_OVERLAYS, GE_HUD, GE_LAYERS };
 static const char *const g_ge_layer_names[GE_LAYERS] = {
     "clear+parallax", "tiles low", "actors", "tiles high", "balloon+tone",
-    "pictures low", "A1", "fog", "pictures high", "text+fades"
+    "pictures low", "A1", "fog", "pictures high", "text+fades", "hud"
 };
 static int g_ge_probe_frame, g_ge_probe_next;
 static unsigned long long g_ge_probe_t;
@@ -67,7 +67,7 @@ static void diag_ge_mark(int layer)
 }
 static void diag_ge_end(int map_id)
 {
-    char line[256];
+    char line[320];
     int i, n;
     if (!g_ge_probe_frame) return;
     g_ge_probe_frame = 0;
@@ -173,6 +173,9 @@ static void perf_frame_done(int map_id)
 
 static void perf_hud_draw(void)
 {
+#ifdef NARAKU_HUD_HIDDEN
+    return;   /* measured and logged, not drawn */
+#endif
     if (g_perf_text_len <= 0) return;
     draw_solid_rect(0.0f, 0.0f, (float)SCREEN_W, 44.0f, 0, 0, 0, 170);
     draw_utf8_wrapped(g_perf_text, (size_t)g_perf_text_len, 4.0f, 2.0f, (float)SCREEN_W - 4.0f, 1);
