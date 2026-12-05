@@ -50,6 +50,9 @@ typedef struct {
     int tile_count;
     int tile_atlas_count;
     void *tile_atlases[MAX_TILE_ATLASES];
+#ifdef NARAKU_HALF_TILES
+    int tile_half; /* atlases are tile_half.h half-size copies */
+#endif
 
     uint8_t *events_bin;
     size_t events_size;

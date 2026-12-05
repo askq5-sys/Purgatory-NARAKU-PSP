@@ -113,6 +113,46 @@ static void draw_bound_rect(
     );
 }
 
+#ifdef NARAKU_HALF_TILES
+/* Find which texel of each 2x2 block the GE samples when a sprite is drawn
+ * at half size with nearest filtering, as map tiles are. A 8x8 texture whose
+ * texels encode their own x and y is drawn into 4x4 pixels of the (not yet
+ * shown) draw buffer and read back. Any unexpected answer leaves the phase at
+ * -1, and maps then keep full-size atlases. Runs once after init_gu. */
+static void ge_probe_half_phase(void)
+{
+    static uint32_t __attribute__((aligned(16))) probe[8 * 8];
+    volatile uint32_t *fb;
+    uint32_t p00, p11;
+    int x, y, px, py;
+    for (y = 0; y < 8; ++y)
+        for (x = 0; x < 8; ++x)
+            probe[y * 8 + x] = 0xFF000000u | ((uint32_t)(y * 16 + 1) << 8) | (uint32_t)(x * 16 + 1);
+    sceKernelDcacheWritebackRange(probe, sizeof(probe));
+    sceGuStart(GU_DIRECT, gu_list);
+    sceGuDisable(GU_BLEND);
+    set_pixel_art_texture_state();
+    bind_texture_8888(probe, 8, 8);
+    sceGuTexFlush();
+    draw_bound_rect(0.0f, 0.0f, 8.0f, 8.0f, 0.0f, 0.0f, 4.0f, 4.0f);
+    sceGuEnable(GU_BLEND);
+    sceGuFinish();
+    sceGuSync(0, 0);
+    fb = (volatile uint32_t *)(0x44000000u | (uintptr_t)g_draw_buffer);
+    p00 = fb[0];
+    p11 = fb[BUF_W + 1];
+    px = (int)(p00 & 0xFF) - 1;
+    py = (int)((p00 >> 8) & 0xFF) - 1;
+    if ((px == 0 || px == 16) && (py == 0 || py == 16) &&
+        (int)(p11 & 0xFF) - 1 == px + 32 && (int)((p11 >> 8) & 0xFF) - 1 == py + 32) {
+        g_tile_half_phase_x = px / 16;
+        g_tile_half_phase_y = py / 16;
+    }
+    DIAG_LOG("half tiles: GE samples texel phase x %d y %d (probe %08x %08x)",
+             g_tile_half_phase_x, g_tile_half_phase_y, (unsigned)p00, (unsigned)p11);
+}
+#endif
+
 static void draw_bound_rect_color(
     float src_x, float src_y, float src_w, float src_h,
     float dst_x, float dst_y, float dst_w, float dst_h,

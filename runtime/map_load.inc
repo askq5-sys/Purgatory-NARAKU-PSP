@@ -22,6 +22,33 @@ static void free_map(MapState *m)
 
 static void picture_cache_clear(void);
 
+#ifdef NARAKU_HALF_TILES
+/* Half atlases hold only what nearest sampling shows. Maps with any
+ * smoothed (LINEAR) tile keep the full atlases. */
+static int tile_half_usable(const MapState *m)
+{
+    size_t i, words = (size_t)m->w * (size_t)m->h * 4u;
+    const uint8_t *p = m->map_bin + MAP_HEADER_BYTES;
+    if (g_tile_half_phase_x < 0 || g_tile_half_phase_y < 0) return 0;
+    for (i = 0; i < words; ++i)
+        if (p[i * 2 + 1] & 0x40) return 0;
+    return 1;
+}
+
+/* Replace a loaded full atlas with its swizzled half-size copy; NULL when
+ * the atlas is missing or memory runs out. */
+static void *tile_half_texture(void *full)
+{
+    uint32_t *half;
+    if (!full) return NULL;
+    half = (uint32_t *)memalign(16, (size_t)TILE_HALF_W * TILE_HALF_H * 4u);
+    if (!half) { free(full); return NULL; }
+    tile_half_build(half, (const uint32_t *)full, g_tile_half_phase_x, g_tile_half_phase_y);
+    free(full);
+    return texture_swizzle_loaded(half, TILE_HALF_W, TILE_HALF_H);
+}
+#endif
+
 static int load_map(MapState *m, int map_id)
 {
     char path[192];
@@ -69,14 +96,26 @@ static int load_map(MapState *m, int map_id)
 
     {
         int atlas_index;
+#ifdef NARAKU_HALF_TILES
+        m->tile_half = tile_half_usable(m);
+#endif
         for (atlas_index = 0; atlas_index < m->tile_atlas_count; ++atlas_index) {
+            void *atlas;
             snprintf(
                 path, sizeof(path),
                 ASSET_ROOT "map%03d_atlas%d.rgba8888",
                 map_id, atlas_index
             );
+            atlas = load_exact_file(path, TILE_ATLAS_BYTES);
+#ifdef NARAKU_HALF_TILES
+            if (m->tile_half) {
+                m->tile_atlases[atlas_index] = tile_half_texture(atlas);
+                if (!m->tile_atlases[atlas_index]) goto fail;
+                continue;
+            }
+#endif
             m->tile_atlases[atlas_index] = texture_swizzle_loaded(
-                load_exact_file(path, TILE_ATLAS_BYTES), TILE_ATLAS_W, TILE_ATLAS_H);
+                atlas, TILE_ATLAS_W, TILE_ATLAS_H);
             if (!m->tile_atlases[atlas_index]) goto fail;
         }
     }

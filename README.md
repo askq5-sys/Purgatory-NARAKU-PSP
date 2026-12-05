@@ -135,6 +135,15 @@ log measured 40-60 ms of GE time per frame without it, 10-17 ms with it), so
 the build scripts turn it on; `NARAKU_SWIZZLE_TEXTURES=OFF` builds the plain
 layout.
 
+`NARAKU_HALF_TILES=ON` keeps the map tile atlases at the 24-pixel size the
+tiles are drawn at. Tiles are 48 pixels in the atlases and drawn at half size
+with nearest filtering, so the GE shows one texel of each 2x2 block and reads
+four times the data it shows. At startup the game draws a small test pattern
+to find which texel of the block the GE takes, and builds each map's atlas
+from exactly those texels (`runtime/tile_half.h`), so a still picture is
+unchanged. Maps with smoothed tiles (maps 32-45) keep the full atlases. Only
+`tools/build_psp_test.sh` turns it on so far.
+
 Audio is stored as NAUD files (`runtime/naraku_audio.h`), compressed without
 loss: each block is predicted from the previous samples and the prediction
 errors are Rice coded (as in FLAC), mono where both channels are equal, and

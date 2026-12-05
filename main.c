@@ -25,6 +25,9 @@ PSP_MODULE_INFO("NARAKU PSP", PSP_MODULE_USER, 1, 78);
 #ifdef NARAKU_SWIZZLE_TEXTURES
 #include "runtime/texture_swizzle.h"
 #endif
+#ifdef NARAKU_HALF_TILES
+#include "runtime/tile_half.h"
+#endif
 #include "runtime/pressing_room.h"
 PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER);
 
@@ -566,6 +569,9 @@ int main(int argc, char *argv[])
 
     boot_diag("11a base textures loaded");
     init_gu();
+#ifdef NARAKU_HALF_TILES
+    ge_probe_half_phase();
+#endif
     boot_diag("12 GU initialized");
     if (!init_runtime_font())
         fatal_error("Could not load v0.7.9 runtime font assets");

@@ -183,6 +183,12 @@ static void draw_map_pass(
                     FLUSH_MAP_BATCH();
                 }
                 if (bound_atlas != atlas_index) {
+#ifdef NARAKU_HALF_TILES
+                    if (m->tile_half)
+                        bind_texture_8888(m->tile_atlases[atlas_index],
+                            TILE_HALF_W, TILE_HALF_H);
+                    else
+#endif
                     bind_texture_8888(
                         m->tile_atlases[atlas_index],
                         TILE_ATLAS_W, TILE_ATLAS_H
@@ -196,13 +202,19 @@ static void draw_map_pass(
 
                 {
                     int index = (int)local_slot - 1;
-                    int sx = (index % TILE_ATLAS_COLS) * TILE_SLOT + 1;
-                    int sy = (index / TILE_ATLAS_COLS) * TILE_SLOT + 1;
+#ifdef NARAKU_HALF_TILES
+                    const int slot = m->tile_half ? TILE_HALF_SLOT : TILE_SLOT;
+                    const int source = m->tile_half ? TILE_HALF_PX : TILE_SOURCE;
+#else
+                    const int slot = TILE_SLOT, source = TILE_SOURCE;
+#endif
+                    int sx = (index % TILE_ATLAS_COLS) * slot + 1;
+                    int sy = (index / TILE_ATLAS_COLS) * slot + 1;
                     TextureVertex *v = &batch[batch_tiles * 2];
                     v[0].u = (float)sx; v[0].v = (float)sy;
                     v[0].x = dx; v[0].y = dy; v[0].z = 0.0f;
-                    v[1].u = (float)(sx + TILE_SOURCE);
-                    v[1].v = (float)(sy + TILE_SOURCE);
+                    v[1].u = (float)(sx + source);
+                    v[1].v = (float)(sy + source);
                     v[1].x = dx + TILE_PX; v[1].y = dy + TILE_PX; v[1].z = 0.0f;
                 }
                 if (++batch_tiles >= MAP_BATCH_TILES) FLUSH_MAP_BATCH();
