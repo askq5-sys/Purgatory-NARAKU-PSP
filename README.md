@@ -141,8 +141,14 @@ with nearest filtering, so the GE shows one texel of each 2x2 block and reads
 four times the data it shows. At startup the game draws a small test pattern
 to find which texel of the block the GE takes, and builds each map's atlas
 from exactly those texels (`runtime/tile_half.h`), so a still picture is
-unchanged. Maps with smoothed tiles (maps 32-45) keep the full atlases. Only
+unchanged. Tiles drawn smoothed (LINEAR, on maps 32-45) keep the average of
+each 2x2 block, which is what the smoothing showed at half size. Only
 `tools/build_psp_test.sh` turns it on so far.
+
+`NARAKU_PALETTE_FOG=ON` keeps the fog overlay as one byte per texel and a
+CLUT: it has only 237 colours, so nothing is lost, and the GE reads a
+quarter of the data on every fogged frame (it looks colours up before
+filtering). A fog with more than 256 colours stays RGBA.
 
 Audio is stored as NAUD files (`runtime/naraku_audio.h`), compressed without
 loss: each block is predicted from the previous samples and the prediction

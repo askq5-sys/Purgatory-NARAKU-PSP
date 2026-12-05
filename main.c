@@ -24,6 +24,9 @@ PSP_MODULE_INFO("NARAKU PSP", PSP_MODULE_USER, 1, 78);
 #include "runtime/vm_scan.h"
 #ifdef NARAKU_SWIZZLE_TEXTURES
 #include "runtime/texture_swizzle.h"
+#ifdef NARAKU_PALETTE_FOG
+#include "runtime/texture_palette.h"
+#endif
 #endif
 #ifdef NARAKU_HALF_TILES
 #include "runtime/tile_half.h"
@@ -382,6 +385,11 @@ static void *g_ui_char_atlas = NULL;
 static void *g_balloon_atlas = NULL;
 static int g_balloon_frames = 0, g_balloon_target = -1, g_balloon_id = 1;
 static void *g_fog_overlay = NULL;
+#ifdef NARAKU_PALETTE_FOG
+/* The fog as 8-bit indices and its CLUT, when it has at most 256 colours. */
+static uint8_t *g_fog_indices = NULL;
+static uint32_t *g_fog_clut = NULL;
+#endif
 static void *g_key_anim = NULL;
 static uint32_t *g_runtime_message_surface = NULL;
 static int g_runtime_message_surface_ready = 0;
@@ -559,7 +567,37 @@ int main(int argc, char *argv[])
     if (!g_a1_overlay) fatal_error("Could not load a1_overlay.rgba8888");
     boot_diag("07a A1 overlay loaded");
     boot_diag("08 loading fog overlay");
+#ifdef NARAKU_PALETTE_FOG
+    {
+        uint32_t *fog = (uint32_t *)load_exact_file(FOG_A1_PATH, FOG_A1_BYTES);
+        uint8_t *plain = (uint8_t *)malloc(512 * 512);
+        int colours = 0;
+        g_fog_indices = (uint8_t *)memalign(16, 512 * 512);
+        g_fog_clut = (uint32_t *)memalign(64, 256 * sizeof(uint32_t));
+        if (fog && plain && g_fog_indices && g_fog_clut)
+            colours = texture_palette_8888(fog, 512 * 512, g_fog_clut, plain);
+        if (colours) {
+#ifdef NARAKU_SWIZZLE_TEXTURES
+            if (texture_mark_swizzled(g_fog_indices))
+                swizzle_bytes(g_fog_indices, plain, 512, 512);
+            else
+#endif
+                memcpy(g_fog_indices, plain, 512 * 512);
+            sceKernelDcacheWritebackRange(g_fog_indices, 512 * 512);
+            sceKernelDcacheWritebackRange(g_fog_clut, 256 * sizeof(uint32_t));
+            g_fog_overlay = g_fog_indices;
+            free(fog);
+        } else {
+            free(g_fog_indices); free(g_fog_clut);
+            g_fog_indices = NULL; g_fog_clut = NULL;
+            g_fog_overlay = texture_swizzle_loaded(fog, 512, 512);
+        }
+        free(plain);
+        DIAG_LOG("fog: %d colours, %s", colours, colours ? "8-bit palette" : "RGBA");
+    }
+#else
     g_fog_overlay = texture_swizzle_loaded(load_exact_file(FOG_A1_PATH, FOG_A1_BYTES), 512, 512);
+#endif
     if (!g_fog_overlay) fatal_error("Could not load fog_a1.rgba8888");
     boot_diag("08a fog overlay loaded");
     boot_diag("09 loading key animation");

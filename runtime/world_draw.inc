@@ -177,7 +177,12 @@ static void draw_map_pass(
                 atlas_index = ((int)global_slot - 1) / 100;
                 local_slot = (uint16_t)(((global_slot - 1) % 100) + 1);
                 if (atlas_index < 0 || atlas_index >= m->tile_atlas_count) continue;
+#ifdef NARAKU_HALF_TILES
+                /* Half atlases already hold what LINEAR showed at 2:1. */
+                filter = ((word & 0x4000) && !m->tile_half) ? GU_LINEAR : GU_NEAREST;
+#else
                 filter = (word & 0x4000) ? GU_LINEAR : GU_NEAREST;
+#endif
 
                 if (bound_atlas != atlas_index || bound_filter != filter) {
                     FLUSH_MAP_BATCH();
@@ -881,6 +886,15 @@ static void draw_fog_a1_overlay(int effect_active)
     }
 
     u = g_fog_scroll;
+#ifdef NARAKU_PALETTE_FOG
+    if (g_fog_indices) {
+        /* The font binds its own CLUT every time, so loading this one here
+         * does not change text colours. */
+        sceGuClutMode(GU_PSM_8888, 0, 0xFF, 0);
+        sceGuClutLoad(256 / 8, g_fog_clut);
+        sceGuTexMode(GU_PSM_T8, 0, 0, TEXTURE_SWIZZLE_FLAG(g_fog_indices));
+    } else
+#endif
     sceGuTexMode(GU_PSM_8888, 0, 0, TEXTURE_SWIZZLE_FLAG(g_fog_overlay));
     sceGuTexImage(0, 512, 512, 512, g_fog_overlay);
     sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);

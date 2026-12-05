@@ -23,27 +23,41 @@ static void free_map(MapState *m)
 static void picture_cache_clear(void);
 
 #ifdef NARAKU_HALF_TILES
-/* Half atlases hold only what nearest sampling shows. Maps with any
- * smoothed (LINEAR) tile keep the full atlases. */
-static int tile_half_usable(const MapState *m)
+/* Half atlases hold what the map's tiles show at half size: the sampled
+ * texel for NEAREST tiles, the 2x2 average for LINEAR ones (flagged per
+ * slot in linear). A slot drawn both ways keeps the full atlases. */
+static int tile_half_usable(const MapState *m, uint8_t linear[MAX_TILE_ATLASES][TILE_HALF_COLS * TILE_HALF_ROWS])
 {
+    static uint8_t nearest[MAX_TILE_ATLASES][TILE_HALF_COLS * TILE_HALF_ROWS];
     size_t i, words = (size_t)m->w * (size_t)m->h * 4u;
     const uint8_t *p = m->map_bin + MAP_HEADER_BYTES;
     if (g_tile_half_phase_x < 0 || g_tile_half_phase_y < 0) return 0;
-    for (i = 0; i < words; ++i)
-        if (p[i * 2 + 1] & 0x40) return 0;
+    memset(linear, 0, sizeof(uint8_t) * MAX_TILE_ATLASES * TILE_HALF_COLS * TILE_HALF_ROWS);
+    memset(nearest, 0, sizeof(nearest));
+    for (i = 0; i < words; ++i) {
+        const unsigned int word = (unsigned int)p[i * 2] | ((unsigned int)p[i * 2 + 1] << 8);
+        const unsigned int slot = word & 0x3FFF;
+        unsigned int atlas, local;
+        if (!slot) continue;
+        atlas = (slot - 1) / 100;
+        local = (slot - 1) % 100;
+        if (atlas >= MAX_TILE_ATLASES) continue;
+        if (word & 0x4000) linear[atlas][local] = 1;
+        else nearest[atlas][local] = 1;
+        if (linear[atlas][local] && nearest[atlas][local]) return 0;
+    }
     return 1;
 }
 
 /* Replace a loaded full atlas with its swizzled half-size copy; NULL when
  * the atlas is missing or memory runs out. */
-static void *tile_half_texture(void *full)
+static void *tile_half_texture(void *full, const uint8_t *linear)
 {
     uint32_t *half;
     if (!full) return NULL;
     half = (uint32_t *)memalign(16, (size_t)TILE_HALF_W * TILE_HALF_H * 4u);
     if (!half) { free(full); return NULL; }
-    tile_half_build(half, (const uint32_t *)full, g_tile_half_phase_x, g_tile_half_phase_y);
+    tile_half_build(half, (const uint32_t *)full, g_tile_half_phase_x, g_tile_half_phase_y, linear);
     free(full);
     return texture_swizzle_loaded(half, TILE_HALF_W, TILE_HALF_H);
 }
@@ -97,7 +111,8 @@ static int load_map(MapState *m, int map_id)
     {
         int atlas_index;
 #ifdef NARAKU_HALF_TILES
-        m->tile_half = tile_half_usable(m);
+        static uint8_t half_linear[MAX_TILE_ATLASES][TILE_HALF_COLS * TILE_HALF_ROWS];
+        m->tile_half = tile_half_usable(m, half_linear);
 #endif
         for (atlas_index = 0; atlas_index < m->tile_atlas_count; ++atlas_index) {
             void *atlas;
@@ -109,7 +124,7 @@ static int load_map(MapState *m, int map_id)
             atlas = load_exact_file(path, TILE_ATLAS_BYTES);
 #ifdef NARAKU_HALF_TILES
             if (m->tile_half) {
-                m->tile_atlases[atlas_index] = tile_half_texture(atlas);
+                m->tile_atlases[atlas_index] = tile_half_texture(atlas, half_linear[atlas_index]);
                 if (!m->tile_atlases[atlas_index]) goto fail;
                 continue;
             }

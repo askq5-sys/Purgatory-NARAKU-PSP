@@ -23,6 +23,20 @@ static void swizzle_8888(uint32_t *out, const uint32_t *in, int width, int heigh
         }
 }
 
+/* The same block layout for any texel size: width_bytes is one row in
+ * bytes (a multiple of 16), so 8-bit textures use blocks 16 texels wide. */
+static inline void swizzle_bytes(uint8_t *out, const uint8_t *in, int width_bytes, int height)
+{
+    const int blocks_per_row = width_bytes / 16;
+    int by, bx, y;
+    for (by = 0; by < height / 8; ++by)
+        for (bx = 0; bx < blocks_per_row; ++bx) {
+            uint8_t *dst = out + (by * blocks_per_row + bx) * 128;
+            for (y = 0; y < 8; ++y)
+                memcpy(dst + y * 16, in + (by * 8 + y) * width_bytes + bx * 16, 16);
+        }
+}
+
 /* Swizzle rows y0..y1 of a plain texture in place. Each 8-row band holds
  * the same bytes in both layouts, so the band range covering y0..y1 is
  * rearranged band by band through tmp (width * 8 words). Bands outside the
