@@ -227,7 +227,15 @@ static FILE *pack_open_entry(const char *path, const char *mode)
         f = fopencookie(c, "rb", io);
     }
 #endif
-    if (!f) free(c);
+    if (!f) {
+        free(c);
+        return NULL;
+    }
+    /* No stdio buffer: fread then hands a whole request (a 64 KB chunk of
+     * an atlas) to pack_cookie_read in one call. With the default 1 KB
+     * buffer every kilobyte cost its own seek and read on the memory
+     * stick. A stream that wants a buffer (music) sets its own. */
+    setvbuf(f, NULL, _IONBF, 0);
     return f;
 }
 
