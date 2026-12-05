@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Even out the loudness of a game folder's audio (NAUD files).
+
+The original tracks were mastered at very different levels: the quietest
+music is about 25 dB below the loudest, and the title theme is so quiet that
+on a PSP speaker it seems not to play. Every NAUD file holds a gain that the
+EBOOT applies while decoding (runtime/naraku_audio.h), so levelling only
+rewrites that gain in the header; the samples stay as they are.
+
+* Loudness is measured like EBU R128 (K-weighted mean square in 400 ms
+  windows, gated at -70 LUFS and 10 LU below the average).
+* Music (bgm_*) is brought to TARGET_BGM; sound effects (se_*) are moved
+  half way towards TARGET_SE, so quiet sounds such as footsteps stay
+  quieter than a door or a scream.
+* A gain never makes a sample louder than CEILING, so nothing clips, and
+  never raises a sound by more than the MAX_BOOST of its kind.
+* Aliases (a quieter copy of another file) keep their own gain on top of
+  the levelled file, so the original volume steps between them stay.
+
+The gain is computed from the samples alone, so running this again changes
+nothing. Usage: python3 tools/level_audio.py GAME/assets [--check]
+"""
+from __future__ import annotations
+
+import argparse
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pack_audio  # noqa: E402
+
+RATE = 44100
+GAIN_ONE = 4096
+GAIN_MAX = 65535
+CEILING_DB = -1.0
+# kind: (target LUFS, share of the distance to the target, largest boost dB)
+LEVELS = {
+    'bgm': (-20.0, 1.0, 18.0),
+    'se': (-16.0, 0.5, 12.0),
+}
+
+
+def kind_of(name: str):
+    prefix = name.split('_', 1)[0]
+    return prefix if prefix in LEVELS else None
+
+
+def loudness(samples: np.ndarray) -> float:
+    """Gated K-weighted loudness (LUFS) of int16 stereo frames."""
+    x = samples.astype(np.float64) / 32768.0
+    n, hop = int(0.4 * RATE), int(0.1 * RATE)
+    if len(x) < n:
+        x = np.pad(x, ((0, n - len(x)), (0, 0)))
+    f = np.fft.rfftfreq(n, 1.0 / RATE)
+    # K-weighting as a power response: the +4 dB high shelf and the 38 Hz
+    # high pass of ITU-R BS.1770, applied per window in the frequency domain.
+    shelf = 1.0 + (10 ** 0.4 - 1.0) / (1.0 + (1681.97 / np.maximum(f, 1.0)) ** 2)
+    high = (f / 38.13) ** 4 / (1.0 + (f / 38.13) ** 4)
+    weight = (shelf * high)[:, None]
+    starts = range(0, len(x) - n + 1, hop)
+    power = np.array([(np.abs(np.fft.rfft(x[s:s + n], axis=0)) ** 2 * weight).sum() * 2 / (n * n)
+                      for s in starts])
+    power = power[power > 10 ** (-70 / 10)]
+    if not len(power):
+        return -99.0
+    gated = power[10 * np.log10(power) > 10 * np.log10(power.mean()) - 10]
+    return -0.691 + 10 * np.log10(gated.mean())
+
+
+def level_gain(kind: str, lufs: float, peak: int) -> int:
+    target, share, boost = LEVELS[kind]
+    db = min((target - lufs) * share, boost)
+    if peak:
+        db = min(db, CEILING_DB - 20 * np.log10(peak / 32768.0))
+    return int(min(GAIN_MAX, max(1, round(GAIN_ONE * 10 ** (db / 20)))))
+
+
+def samples_at_unity(exe: Path, nau: Path, work: Path) -> np.ndarray:
+    """Decoded samples of a sample file with its gain set to 1."""
+    data = bytearray(nau.read_bytes())
+    data[12:14] = struct.pack('<H', GAIN_ONE)
+    tmp, out = work / 'unity.nau', work / 'unity.pcm'
+    tmp.write_bytes(bytes(data))
+    subprocess.run([str(exe), 'dec', str(tmp), str(out)], check=True)
+    return pack_audio.load(out)
+
+
+def level(assets: Path, check: bool = False, report=print) -> int:
+    changed = 0
+    with tempfile.TemporaryDirectory() as td:
+        work = Path(td)
+        exe = pack_audio.build_driver(work)
+        for nau in sorted(assets.glob('*.nau')):
+            kind = kind_of(nau.name)
+            if not kind or not pack_audio.is_sample_file(nau):
+                continue
+            samples = samples_at_unity(exe, nau, work)
+            peak = int(np.abs(samples.astype(np.int32)).max(initial=0))
+            lufs = loudness(samples)
+            gain = level_gain(kind, lufs, peak)
+            with nau.open('rb') as f:
+                old = struct.unpack('<H', f.read(16)[12:14])[0]
+            if gain == old:
+                continue
+            changed += 1
+            report(f'  {nau.name:28} {lufs:6.1f} LUFS  gain {old / GAIN_ONE:5.2f} -> {gain / GAIN_ONE:5.2f}')
+            if not check:
+                with nau.open('r+b') as f:
+                    f.seek(12)
+                    f.write(struct.pack('<H', gain))
+    report(f'audio levels: {changed} files {"to change" if check else "changed"}')
+    return changed
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('assets', type=Path)
+    ap.add_argument('--check', action='store_true', help='only list the gains that would change')
+    args = ap.parse_args()
+    level(args.assets, args.check)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

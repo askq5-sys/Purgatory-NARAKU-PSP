@@ -151,6 +151,24 @@ quieter copies as a gain on the louder one. `build_deploy.sh` converts a game
 folder's `.pcm` audio (330 MB to 72 MB); the EBOOT still plays `.pcm` files
 that have no `.nau`.
 
+The original tracks were mastered at very different levels (the quietest
+music about 25 dB below the loudest; the title theme seemed silent on a PSP
+speaker). `tools/level_audio.py`, which `build_deploy.sh` runs after the
+conversion, measures each file's loudness (EBU R128 style) and sets the gain
+in its header: music to -20 LUFS, sound effects half way to -16 LUFS so quiet
+ones such as footsteps stay quieter, never above -1 dBFS. Only the header
+changes; volume copies keep their step relative to their file. For an
+installed game folder:
+
+```bash
+python3 tools/level_audio.py GAME_DIR/assets
+```
+
+Music streams from the memory stick in 32 KB pieces and plays in 186 ms
+buffers, so a moment when the stick is busy no longer leaves a gap, and a
+track whose file stops reading (open files fail after the PSP sleeps) is
+opened again and continues where it was.
+
 The market folder only gets the files the EBOOT loads. Game folders updated
 from older releases still hold about 200 MB of such leftovers (pre-rendered
 dialog pages, the old opening); list them, or move them out, with

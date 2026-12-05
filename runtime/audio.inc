@@ -5,6 +5,12 @@
 /* Audio                                                                     */
 /* ------------------------------------------------------------------------- */
 
+/* Music plays in buffers of BGM_FRAMES (186 ms): the next buffer is read
+ * while one plays, so a read may take that long before it leaves a gap.
+ * Sound effects keep the shorter AUDIO_FRAMES buffers. */
+#define BGM_FRAMES (AUDIO_FRAMES * 2)
+#define BGM_BYTES (BGM_FRAMES * 2 * (int)sizeof(int16_t))
+
 static void set_bgm_track(const char *path)
 {
     if (!path) path = "";
@@ -16,9 +22,9 @@ static void set_bgm_track(const char *path)
 }
 
 #ifdef NARAKU_PERF_HUD
-/* Music read timing for the perf HUD: one buffer plays for 92.9 ms, so a
+/* Music read timing for the perf HUD: one buffer plays for 185.8 ms, so a
  * read (memory stick + decoding) slower than that leaves a gap. */
-#define PERF_BGM_BUFFER_US 92880u
+#define PERF_BGM_BUFFER_US 185760u
 static volatile unsigned int g_perf_bgm_read_max, g_perf_bgm_late;
 #define PERF_BGM_READ_BEGIN() unsigned long long perf_bgm_t0 = sceKernelGetSystemTimeWide()
 #define PERF_BGM_READ_END() do { \
@@ -43,7 +49,7 @@ typedef struct {
     unsigned int bytes, samples_differ, max_diff, first_at;
     char name[40];
 } BgmCheck;
-static int16_t g_bgm_check_buffer[AUDIO_FRAMES * 2];
+static int16_t g_bgm_check_buffer[BGM_FRAMES * 2];
 
 static void bgm_check_close(BgmCheck *c)
 {
@@ -125,11 +131,11 @@ static int bgm_thread(SceSize args, void *argp)
     memset(&reader, 0, sizeof(reader));
 
     channel = sceAudioChReserve(
-        PSP_AUDIO_NEXT_CHANNEL, AUDIO_FRAMES, PSP_AUDIO_FORMAT_STEREO
+        PSP_AUDIO_NEXT_CHANNEL, BGM_FRAMES, PSP_AUDIO_FORMAT_STEREO
     );
     if (channel < 0) return 0;
 
-    buffer = (int16_t *)memalign(64, AUDIO_BYTES);
+    buffer = (int16_t *)memalign(64, BGM_BYTES);
     if (!buffer) {
         sceAudioChRelease(channel);
         return 0;
@@ -161,13 +167,13 @@ static int bgm_thread(SceSize args, void *argp)
 
         {
             PERF_BGM_READ_BEGIN();
-            size_t got = pcm_reader_read(&reader, buffer, AUDIO_BYTES);
+            size_t got = pcm_reader_read(&reader, buffer, BGM_BYTES);
             BGM_CHECK(bgm_check_data(&check, buffer, got));
-            if (got < AUDIO_BYTES) {
+            if (got < BGM_BYTES) {
                 if (pcm_reader_finished(&reader)) {
                     size_t more = 0;
                     if (pcm_reader_rewind(&reader)) {
-                        more = pcm_reader_read(&reader, (uint8_t *)buffer + got, AUDIO_BYTES - got);
+                        more = pcm_reader_read(&reader, (uint8_t *)buffer + got, BGM_BYTES - got);
                         BGM_CHECK((bgm_check_rewind(&check),
                                    bgm_check_data(&check, (int16_t *)((uint8_t *)buffer + got), more)));
                     }
@@ -177,10 +183,10 @@ static int bgm_thread(SceSize args, void *argp)
                     got += more;
                 }
 #ifdef NARAKU_DIAG_LOG
-                else DIAG_LOG("music stopped early: read %u of %u bytes, not at the end", (unsigned int)got, (unsigned int)AUDIO_BYTES);
+                else DIAG_LOG("music stopped early: read %u of %u bytes, not at the end", (unsigned int)got, (unsigned int)BGM_BYTES);
 #endif
-                if (got < AUDIO_BYTES)
-                    memset((uint8_t *)buffer + got, 0, AUDIO_BYTES - got);
+                if (got < BGM_BYTES)
+                    memset((uint8_t *)buffer + got, 0, BGM_BYTES - got);
             }
             PERF_BGM_READ_END();
 #ifdef NARAKU_DIAG_LOG

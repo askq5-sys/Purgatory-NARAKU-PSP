@@ -12,7 +12,8 @@
 # original/data and original/www/data.
 #
 # Audio in the game folder is compressed losslessly (tools/pack_audio.py,
-# about 4.6x smaller); already converted sounds are skipped.
+# about 4.6x smaller); already converted sounds are skipped. Its loudness
+# is then evened out through each file's gain (tools/level_audio.py).
 #
 # Usage: tools/build_deploy.sh [GAME_DIR]
 set -euo pipefail
@@ -80,6 +81,7 @@ fi
 
 if python3 -c "import numpy" 2>/dev/null; then
     python3 "$ROOT_DIR/tools/pack_audio.py" "$DEST/assets"
+    python3 "$ROOT_DIR/tools/level_audio.py" "$DEST/assets"
 else
     echo "numpy not installed; audio conversion skipped (pip install -r requirements.txt)."
 fi

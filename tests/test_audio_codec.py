@@ -25,7 +25,9 @@ int main(int argc, char **argv)
     FILE *out = fopen(argv[2], "wb");
     size_t sizes[] = {16384, 1000, 4, 7};
     long first = 0, second = 0;
-    (void)argc;
+    /* With a third argument the file stops reading after that many reads, as
+     * open files do on a PSP that slept: the reader opens it again. */
+    int fail_after = argc > 3 ? atoi(argv[3]) : -1, reads = 0;
     assert(pcm_reader_open(&r, argv[1]));
 #ifdef NAUD_FILE_CACHE
     /* With the file cache the second open reads from memory. */
@@ -37,6 +39,7 @@ int main(int argc, char **argv)
         while ((got = pcm_reader_read(&r, buf, sizes[k++ % 4])) > 0) {
             if (pass == 0) { fwrite(buf, 1, got, out); first += (long)got; }
             else second += (long)got;
+            if (++reads == fail_after) { fclose(r.file); r.file = fopen("/dev/null", "rb"); }
         }
         assert(pcm_reader_finished(&r));
         assert(pcm_reader_rewind(&r));
@@ -106,12 +109,12 @@ with tempfile.TemporaryDirectory() as td:
     subprocess.run(['cc', '-std=c99', '-O0', '-Wall', '-Werror', '-DNAUD_FILE_CACHE',
                     '-D_POSIX_C_SOURCE=200809L', '-I', str(ROOT), str(c), '-o', str(cached)], check=True)
 
-    def play(name):
+    def play(name, *extra):
         out = d / (name + '.out')
-        subprocess.run([str(exe), str(d / (name + '.pcm')), str(out)], check=True)
+        subprocess.run([str(exe), str(d / (name + '.pcm')), str(out), *extra], check=True)
         got = P.load(out)
         # The same through the in-memory file cache of small audio files.
-        subprocess.run([str(cached), str(d / (name + '.pcm')), str(out)], check=True)
+        subprocess.run([str(cached), str(d / (name + '.pcm')), str(out), *extra], check=True)
         assert np.array_equal(P.load(out), got), name + ' differs through the file cache'
         return got
 
@@ -124,9 +127,18 @@ with tempfile.TemporaryDirectory() as td:
     assert np.array_equal(play('se_noise'), noise)
     assert np.array_equal(play('se_clicks'), clicks), 'long Rice runs decode exactly'
     assert np.array_equal(play('se_plain'), noise[:100]), '.pcm without .nau still plays'
+    # Music longer than 10 s streams through a large stdio buffer and, when
+    # its file stops reading, continues from a fresh open at the same place.
+    long_t = np.arange(44100 * 12 + 33)
+    long_music = np.stack([7000 * np.sin(long_t * 0.013), 5000 * np.sin(long_t * 0.029)], axis=1).astype(np.int16)
+    write(d / 'bgm_exact_1002.pcm', long_music)
+    P.convert(d, report=lines.append)
+    assert np.array_equal(play('bgm_exact_1002'), long_music)
+    for fail in ('1', '5', '77'):
+        assert np.array_equal(play('bgm_exact_1002', fail), long_music), 'reopened at the same place'
     # Extreme values and mid/side: full-scale opposite channels stay exact.
     edge = np.array([[32767, -32768], [-32768, 32767], [0, -1], [-1, 0]] * 700, dtype=np.int16)
     write(d / 'se_edge.pcm', edge)
     P.convert(d, report=lines.append)
     assert np.array_equal(play('se_edge'), edge)
-print('PASS: NAUD audio is lossless (stereo, mid/side, mono, verbatim), also through the in-memory file cache; aliases are within one step, loops and falls back to .pcm')
+print('PASS: NAUD audio is lossless (stereo, mid/side, mono, verbatim), also through the in-memory file cache; aliases are within one step, loops, continues after its file stops reading and falls back to .pcm')

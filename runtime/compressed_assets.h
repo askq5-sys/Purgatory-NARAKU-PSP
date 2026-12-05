@@ -26,6 +26,12 @@ typedef struct {
     int32_t *naud_scratch;
     int16_t *naud_pcm;
     int naud_pos, naud_len;
+    /* Where the next block starts, so a stream whose file stopped reading
+     * (on a PSP, open files fail after the console sleeps) can be opened
+     * again and continue at the same place. */
+    char naud_path[192];
+    long naud_offset;
+    uint8_t *naud_io;
 #ifdef NARAKU_COMPRESSED_ASSETS
     z_stream stream;
     uint8_t input[2048];
@@ -142,6 +148,28 @@ static FILE *naud_open_header(const char *path, NaudHeader *header, char *alias,
     return f;
 }
 
+static void pcm_reader_close(PcmReader *reader);
+
+#define NAUD_STREAM_MIN_FRAMES (44100u * 10u)
+#define NAUD_STREAM_BUFFER (32 * 1024)
+
+/* Opens the stream's file again at the next block after a read failed;
+ * the buffer set with setvbuf belongs to the old file and goes with it. */
+static int naud_reader_reopen(PcmReader *reader)
+{
+    FILE *f;
+    if (!reader->naud_path[0]) return 0;
+    f = fopen(reader->naud_path, "rb");
+    if (!f) return 0;
+    if (fseek(f, reader->naud_offset, SEEK_SET) != 0) { fclose(f); return 0; }
+    fclose(reader->file);
+    reader->file = f;
+    free(reader->naud_io);
+    reader->naud_io = NULL;
+    DIAG_LOG("audio file opened again at byte %ld: %s", reader->naud_offset, reader->naud_path);
+    return 1;
+}
+
 static int pcm_reader_open_naud(PcmReader *reader, const char *path)
 {
     char naud_path[256], alias[NAUD_ALIAS_NAME_MAX];
@@ -184,6 +212,22 @@ static int pcm_reader_open_naud(PcmReader *reader, const char *path)
     reader->naud = 1;
     reader->naud_header = header;
     reader->naud_gain = gain;
+    reader->naud_offset = NAUD_HEADER_BYTES;
+    if (strlen(naud_path) < sizeof(reader->naud_path)) strcpy(reader->naud_path, naud_path);
+    /* Music streams from the memory stick: read it in large pieces, so a
+     * slow moment of the stick (another thread opening a file) is covered
+     * by what was read before instead of leaving a gap. Short sounds are
+     * read from memory anyway. */
+    if (header.total_frames > NAUD_STREAM_MIN_FRAMES) {
+        reader->naud_io = (uint8_t *)malloc(NAUD_STREAM_BUFFER);
+        /* The header was read through the old buffer: seek again so the
+         * stream continues at the first block whatever was read ahead. */
+        if (reader->naud_io && (setvbuf(f, (char *)reader->naud_io, _IOFBF, NAUD_STREAM_BUFFER) != 0 ||
+                                fseek(f, NAUD_HEADER_BYTES, SEEK_SET) != 0)) {
+            pcm_reader_close(reader);
+            return 0;
+        }
+    }
     DIAG_LOG("audio %s: %s, %d channel(s), %u frames, gain %d/4096", path + (len > 40 ? len - 40 : 0),
              naud_path + (strlen(naud_path) > 40 ? strlen(naud_path) - 40 : 0),
              header.channels, (unsigned int)header.total_frames, gain);
@@ -220,6 +264,7 @@ static size_t naud_reader_read(PcmReader *reader, uint8_t *dst, size_t bytes)
 {
     const NaudHeader *h = &reader->naud_header;
     size_t done = 0;
+    int reopened = 0;
 #ifdef NARAKU_PERF_HUD
     unsigned int decode_us = 0;
 #endif
@@ -235,6 +280,7 @@ static size_t naud_reader_read(PcmReader *reader, uint8_t *dst, size_t bytes)
             if (fread(size, 1, 2, reader->file) != 2) {
                 DIAG_LOG("audio read failed at frame %u of %u (block size)",
                          (unsigned int)reader->naud_done, (unsigned int)h->total_frames);
+                if (!reopened++ && naud_reader_reopen(reader)) continue;
                 break;
             }
             len = (size_t)(size[0] | (size[1] << 8));
@@ -242,8 +288,11 @@ static size_t naud_reader_read(PcmReader *reader, uint8_t *dst, size_t bytes)
                 fread(reader->naud_payload, 1, len, reader->file) != len) {
                 DIAG_LOG("audio read failed at frame %u of %u (block of %u bytes)",
                          (unsigned int)reader->naud_done, (unsigned int)h->total_frames, (unsigned int)len);
+                if (len <= naud_max_payload(h->channels, h->block_frames) &&
+                    !reopened++ && naud_reader_reopen(reader)) continue;
                 break;
             }
+            reader->naud_offset += 2 + (long)len;
             frames = left < (uint32_t)h->block_frames ? (int)left : h->block_frames;
             {
 #ifdef NARAKU_PERF_HUD
@@ -326,9 +375,14 @@ static int pcm_reader_finished(PcmReader *reader)
 static int pcm_reader_rewind(PcmReader *reader)
 {
     if (reader->naud) {
-        if (!reader->file || fseek(reader->file, NAUD_HEADER_BYTES, SEEK_SET) != 0) return 0;
+        if (!reader->file) return 0;
+        if (fseek(reader->file, NAUD_HEADER_BYTES, SEEK_SET) != 0) {
+            reader->naud_offset = NAUD_HEADER_BYTES;
+            if (!naud_reader_reopen(reader)) return 0;
+        }
         reader->naud_done = 0;
         reader->naud_pos = reader->naud_len = 0;
+        reader->naud_offset = NAUD_HEADER_BYTES;
         return 1;
     }
     if (!reader->file || fseek(reader->file, 0, SEEK_SET) != 0) return 0;
@@ -353,6 +407,7 @@ static void pcm_reader_close(PcmReader *reader)
     if (reader->compressed) inflateEnd(&reader->stream);
 #endif
     if (reader->file) fclose(reader->file);
+    free(reader->naud_io);
     memset(reader, 0, sizeof(*reader));
 }
 
