@@ -170,20 +170,53 @@ static int naud_reader_reopen(PcmReader *reader)
     return 1;
 }
 
-static int pcm_reader_open_naud(PcmReader *reader, const char *path)
+/* True when the asset pack is in use and has no file of this name, so a
+ * lookup can skip the slow failed open in the folder. */
+static int naud_surely_missing(const char *path)
+{
+#ifdef NARAKU_ASSET_PACK_H
+    return pack_lacks(path);
+#else
+    (void)path;
+    return 0;
+#endif
+}
+
+/* Music for the built-in speaker: NAME_spk.nau next to NAME.nau holds the
+ * same track with the bass line repeated at its overtones
+ * (tools/speaker_audio.py), for the tracks whose sound is all below the
+ * speaker's range. Returns the opened file, or NULL to keep the original. */
+static FILE *naud_open_speaker(const char *naud_path, NaudHeader *header)
+{
+    char spk[256], alias[NAUD_ALIAS_NAME_MAX];
+    size_t len = strlen(naud_path);
+    FILE *f;
+    if (len < 4 || len + 4 >= sizeof(spk)) return NULL;
+    memcpy(spk, naud_path, len - 4);
+    memcpy(spk + len - 4, "_spk.nau", sizeof("_spk.nau"));
+    if (naud_surely_missing(spk)) return NULL;
+    f = naud_open_header(spk, header, alias, sizeof(alias));
+    if (f && header->alias) {
+        fclose(f);
+        return NULL;
+    }
+    return f;
+}
+
+static int pcm_reader_open_naud(PcmReader *reader, const char *path, int speaker)
 {
     char naud_path[256], alias[NAUD_ALIAS_NAME_MAX];
     size_t len = strlen(path);
     NaudHeader header;
-    int gain;
+    int gain, alias_gain = NAUD_GAIN_ONE;
     FILE *f;
     if (len < 4 || len >= sizeof(naud_path) || strcmp(path + len - 4, ".pcm") != 0) return 0;
     memcpy(naud_path, path, len - 4);
     memcpy(naud_path + len - 4, ".nau", 5);
     f = naud_open_header(naud_path, &header, alias, sizeof(alias));
     if (!f) return 0;
-    gain = header.gain;
     if (header.alias) {
+        alias_gain = header.gain;
         /* The samples live in another file of the same folder. */
         const char *slash = strrchr(naud_path, '/');
         size_t dir = slash ? (size_t)(slash - naud_path) + 1 : 0;
@@ -193,8 +226,19 @@ static int pcm_reader_open_naud(PcmReader *reader, const char *path)
         f = naud_open_header(naud_path, &header, alias, sizeof(alias));
         if (!f) return 0;
         if (header.alias) { fclose(f); return 0; }
-        gain = (gain * header.gain + 2048) >> 12;
     }
+    if (speaker) {
+        NaudHeader spk_header;
+        FILE *spk = naud_open_speaker(naud_path, &spk_header);
+        if (spk) {
+            size_t n = strlen(naud_path);
+            fclose(f);
+            f = spk;
+            header = spk_header;
+            if (n + 4 < sizeof(naud_path)) memcpy(naud_path + n - 4, "_spk.nau", sizeof("_spk.nau"));
+        }
+    }
+    gain = (alias_gain * header.gain + 2048) >> 12;
     reader->naud_payload = (uint8_t *)malloc(naud_max_payload(header.channels, header.block_frames));
     reader->naud_scratch = (int32_t *)malloc(sizeof(int32_t) * 2u * (size_t)header.block_frames);
     reader->naud_pcm = (int16_t *)malloc((size_t)header.block_frames * 4u);
@@ -234,10 +278,10 @@ static int pcm_reader_open_naud(PcmReader *reader, const char *path)
     return 1;
 }
 
-static int pcm_reader_open(PcmReader *reader, const char *path)
+static int pcm_reader_open_for(PcmReader *reader, const char *path, int speaker)
 {
     memset(reader, 0, sizeof(*reader));
-    if (pcm_reader_open_naud(reader, path)) return 1;
+    if (pcm_reader_open_naud(reader, path, speaker)) return 1;
 #ifdef NARAKU_COMPRESSED_ASSETS
     {
         char compressed_path[256];
@@ -258,6 +302,11 @@ static int pcm_reader_open(PcmReader *reader, const char *path)
 #endif
     reader->file = fopen(path, "rb");
     return reader->file != NULL;
+}
+
+static int pcm_reader_open(PcmReader *reader, const char *path)
+{
+    return pcm_reader_open_for(reader, path, 0);
 }
 
 static size_t naud_reader_read(PcmReader *reader, uint8_t *dst, size_t bytes)

@@ -6,6 +6,7 @@
 #include <pspdebug.h>
 #include <pspaudio.h>
 #include <psppower.h>
+#include <psphprm.h>
 
 #include <errno.h>
 #include <limits.h>

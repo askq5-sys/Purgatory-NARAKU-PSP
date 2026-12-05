@@ -46,6 +46,8 @@ LEVELS = {
 
 
 def kind_of(name: str):
+    if name.endswith('_spk.nau'):
+        return None             # speaker versions keep their track's gain
     prefix = name.split('_', 1)[0]
     return prefix if prefix in LEVELS else None
 

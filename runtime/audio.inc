@@ -151,7 +151,8 @@ static int bgm_thread(SceSize args, void *argp)
             seen_generation = g_bgm_generation;
             fade_stopped = 0;
             if (path[0]) {
-                reader_open = pcm_reader_open(&reader, path);
+                /* Chosen when a track starts: headphones in or out. */
+                reader_open = pcm_reader_open_for(&reader, path, !sceHprmIsHeadphoneExist());
                 if (!reader_open) DIAG_LOG("music could not be opened: %s", path);
                 else BGM_CHECK(bgm_check_open(&check, path, &reader));
 #ifdef NARAKU_DIAG_LOG
