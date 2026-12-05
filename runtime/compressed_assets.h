@@ -232,10 +232,18 @@ static size_t naud_reader_read(PcmReader *reader, uint8_t *dst, size_t bytes)
             size_t len;
             int frames;
             if (!left) break;
-            if (fread(size, 1, 2, reader->file) != 2) break;
+            if (fread(size, 1, 2, reader->file) != 2) {
+                DIAG_LOG("audio read failed at frame %u of %u (block size)",
+                         (unsigned int)reader->naud_done, (unsigned int)h->total_frames);
+                break;
+            }
             len = (size_t)(size[0] | (size[1] << 8));
             if (len > naud_max_payload(h->channels, h->block_frames) ||
-                fread(reader->naud_payload, 1, len, reader->file) != len) break;
+                fread(reader->naud_payload, 1, len, reader->file) != len) {
+                DIAG_LOG("audio read failed at frame %u of %u (block of %u bytes)",
+                         (unsigned int)reader->naud_done, (unsigned int)h->total_frames, (unsigned int)len);
+                break;
+            }
             frames = left < (uint32_t)h->block_frames ? (int)left : h->block_frames;
             {
 #ifdef NARAKU_PERF_HUD
@@ -246,7 +254,11 @@ static size_t naud_reader_read(PcmReader *reader, uint8_t *dst, size_t bytes)
 #ifdef NARAKU_PERF_HUD
                 decode_us += (unsigned int)(sceKernelGetSystemTimeWide() - t0);
 #endif
-                if (got != frames) break;
+                if (got != frames) {
+                    DIAG_LOG("audio decode failed at frame %u of %u (block of %u bytes)",
+                             (unsigned int)reader->naud_done, (unsigned int)h->total_frames, (unsigned int)len);
+                    break;
+                }
             }
             reader->naud_len = frames * 4;
             reader->naud_pos = 0;

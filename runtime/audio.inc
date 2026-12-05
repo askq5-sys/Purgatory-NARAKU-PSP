@@ -34,6 +34,78 @@ static volatile unsigned int g_perf_bgm_read_max, g_perf_bgm_late;
 #define PERF_BGM_READ_END() do { } while (0)
 #endif
 
+#ifdef NARAKU_DIAG_LOG
+/* Diagnostic builds compare the decoded music with the raw .pcm of the same
+ * track when the memory stick still has it, so a log tells a decoding error
+ * (samples differ) from a playback problem (samples equal). */
+typedef struct {
+    FILE *f;
+    unsigned int bytes, samples_differ, max_diff, first_at;
+    char name[40];
+} BgmCheck;
+static int16_t g_bgm_check_buffer[AUDIO_FRAMES * 2];
+
+static void bgm_check_close(BgmCheck *c)
+{
+    if (!c->f) return;
+    if (c->samples_differ)
+        DIAG_LOG("music check %s: %u bytes compared, %u samples differ (max %u, first at byte %u)",
+                 c->name, c->bytes, c->samples_differ, c->max_diff, c->first_at);
+    else
+        DIAG_LOG("music check %s: %u bytes compared, all equal to the .pcm", c->name, c->bytes);
+    fclose(c->f);
+    memset(c, 0, sizeof(*c));
+}
+
+static void bgm_check_open(BgmCheck *c, const char *path, const PcmReader *reader)
+{
+    const char *slash = strrchr(path, '/');
+    memset(c, 0, sizeof(*c));
+    if (!reader->naud) return;
+    c->f = fopen(path, "rb");
+    {
+        const char *name = slash ? slash + 1 : path;
+        size_t n = strlen(name);
+        if (n >= sizeof(c->name)) n = sizeof(c->name) - 1;
+        memcpy(c->name, name, n);
+    }
+    if (!c->f) DIAG_LOG("music check %s: no .pcm on the memory stick to compare with", c->name);
+}
+
+static void bgm_check_data(BgmCheck *c, const int16_t *played, size_t bytes)
+{
+    size_t got, i;
+    if (!c->f || !bytes) return;
+    got = fread(g_bgm_check_buffer, 1, bytes, c->f);
+    for (i = 0; i < got / 2; ++i) {
+        int d = played[i] - g_bgm_check_buffer[i];
+        if (d < 0) d = -d;
+        if (d) {
+            if (!c->samples_differ) {
+                c->first_at = c->bytes + (unsigned int)(i * 2);
+                DIAG_LOG("music check %s: first difference at byte %u: played %d, .pcm %d",
+                         c->name, c->first_at, played[i], g_bgm_check_buffer[i]);
+            }
+            ++c->samples_differ;
+            if ((unsigned int)d > c->max_diff) c->max_diff = (unsigned int)d;
+        }
+    }
+    c->bytes += (unsigned int)got;
+    if (got < bytes) {
+        DIAG_LOG("music check %s: .pcm ended at byte %u, the music did not", c->name, c->bytes);
+        bgm_check_close(c);
+    }
+}
+
+static void bgm_check_rewind(BgmCheck *c)
+{
+    if (c->f && fseek(c->f, 0, SEEK_SET) != 0) bgm_check_close(c);
+}
+#define BGM_CHECK(stmt) stmt
+#else
+#define BGM_CHECK(stmt) ((void)0)
+#endif
+
 static int bgm_thread(SceSize args, void *argp)
 {
     PcmReader reader;
@@ -44,6 +116,8 @@ static int bgm_thread(SceSize args, void *argp)
     int fade_stopped = 0;
 #ifdef NARAKU_DIAG_LOG
     int diag_first_reads = 0;
+    BgmCheck check;
+    memset(&check, 0, sizeof(check));
 #endif
 
     (void)args;
@@ -65,6 +139,7 @@ static int bgm_thread(SceSize args, void *argp)
         if (seen_generation != g_bgm_generation) {
             char path[192];
             if (reader_open) { pcm_reader_close(&reader); reader_open = 0; }
+            BGM_CHECK(bgm_check_close(&check));
             strncpy(path, g_bgm_path, sizeof(path) - 1);
             path[sizeof(path) - 1] = '\0';
             seen_generation = g_bgm_generation;
@@ -72,6 +147,7 @@ static int bgm_thread(SceSize args, void *argp)
             if (path[0]) {
                 reader_open = pcm_reader_open(&reader, path);
                 if (!reader_open) DIAG_LOG("music could not be opened: %s", path);
+                else BGM_CHECK(bgm_check_open(&check, path, &reader));
 #ifdef NARAKU_DIAG_LOG
                 diag_first_reads = reader_open ? 2 : 0;
 #endif
@@ -86,13 +162,23 @@ static int bgm_thread(SceSize args, void *argp)
         {
             PERF_BGM_READ_BEGIN();
             size_t got = pcm_reader_read(&reader, buffer, AUDIO_BYTES);
+            BGM_CHECK(bgm_check_data(&check, buffer, got));
             if (got < AUDIO_BYTES) {
                 if (pcm_reader_finished(&reader)) {
                     size_t more = 0;
-                    if (pcm_reader_rewind(&reader))
+                    if (pcm_reader_rewind(&reader)) {
                         more = pcm_reader_read(&reader, (uint8_t *)buffer + got, AUDIO_BYTES - got);
+                        BGM_CHECK((bgm_check_rewind(&check),
+                                   bgm_check_data(&check, (int16_t *)((uint8_t *)buffer + got), more)));
+                    }
+#ifdef NARAKU_DIAG_LOG
+                    else DIAG_LOG("music could not start over: %s", check.name);
+#endif
                     got += more;
                 }
+#ifdef NARAKU_DIAG_LOG
+                else DIAG_LOG("music stopped early: read %u of %u bytes, not at the end", (unsigned int)got, (unsigned int)AUDIO_BYTES);
+#endif
                 if (got < AUDIO_BYTES)
                     memset((uint8_t *)buffer + got, 0, AUDIO_BYTES - got);
             }
@@ -119,11 +205,19 @@ static int bgm_thread(SceSize args, void *argp)
                     if (elapsed >= duration) { vol = 0; fade_stopped = 1; }
                     else vol = (int)((unsigned long long)vol * (duration - elapsed) / duration);
                 }
+#ifdef NARAKU_DIAG_LOG
+                {
+                    int out = sceAudioOutputBlocking(channel, vol, buffer);
+                    if (out < 0) DIAG_LOG("music output failed: %x", (unsigned int)out);
+                }
+#else
                 sceAudioOutputBlocking(channel, vol, buffer);
+#endif
             }
         }
     }
 
+    BGM_CHECK(bgm_check_close(&check));
     if (reader_open) pcm_reader_close(&reader);
     free(buffer);
     sceAudioChRelease(channel);

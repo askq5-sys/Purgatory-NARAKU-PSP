@@ -310,7 +310,6 @@ static void ui_options_scene(void)
             if (delta) {
                 if (cursor == 0) {
                     g_language = (g_language + (delta > 0 ? 1 : 4)) % 5;
-                    save_config();
                     play_se_async(SE_UI_CURSOR_PATH);
                 } else if (cursor == 1) {
                     g_always_dash = !g_always_dash;
