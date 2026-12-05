@@ -175,6 +175,19 @@ buffers, so a moment when the stick is busy no longer leaves a gap, and a
 track whose file stops reading (open files fail after the PSP sleeps) is
 opened again and continues where it was.
 
+Assets are read from one archive, `assets/assets.pak`, when the folder has
+one. Opening a file in the assets folder of a memory stick costs 10-50 ms
+(about 80 ms for a name that is not there), and a playthrough opened about
+870 files: map changes, pictures and the first play of every sound waited
+for it. The EBOOT opens the pack once and reads each file from it with a
+seek (`runtime/asset_pack.h`); files the pack does not hold still come from
+the folder. `build_deploy.sh` rebuilds it every time and `build_market.sh`
+ships only the pack. After changing an asset by hand, rebuild it:
+
+```bash
+python3 tools/build_asset_pack.py GAME_DIR/assets
+```
+
 The market folder only gets the files the EBOOT loads. Game folders updated
 from older releases still hold about 200 MB of such leftovers (pre-rendered
 dialog pages, the old opening); list them, or move them out, with

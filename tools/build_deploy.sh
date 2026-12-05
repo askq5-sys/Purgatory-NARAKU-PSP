@@ -14,6 +14,8 @@
 # Audio in the game folder is compressed losslessly (tools/pack_audio.py,
 # about 4.6x smaller); already converted sounds are skipped. Its loudness
 # is then evened out through each file's gain (tools/level_audio.py).
+# Finally every asset the EBOOT loads is written to assets/assets.pak
+# (tools/build_asset_pack.py), which the game reads instead of the folder.
 #
 # Usage: tools/build_deploy.sh [GAME_DIR]
 set -euo pipefail
@@ -86,6 +88,10 @@ if python3 -c "import numpy" 2>/dev/null; then
 else
     echo "numpy not installed; audio conversion skipped (pip install -r requirements.txt)."
 fi
+
+# The game reads its assets from this archive (one open instead of one per
+# file); it is rebuilt from the folder every time.
+python3 "$ROOT_DIR/tools/build_asset_pack.py" "$DEST/assets"
 
 cp EBOOT.PBP "$DEST/EBOOT.PBP"
 echo "NARAKU deployed to $DEST. Existing saves and config are retained."

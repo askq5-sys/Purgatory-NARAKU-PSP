@@ -75,7 +75,9 @@ static void *load_exact_file(const char *path, size_t expected_size)
     char compressed_path[256];
     int path_len = snprintf(compressed_path, sizeof(compressed_path), "%s.z", path);
     if (path_len > 0 && (size_t)path_len < sizeof(compressed_path)) {
-        FILE *zf = fopen(compressed_path, "rb");
+        /* With an asset pack, a .z it does not hold is not in the folder
+         * either: skip the ~80 ms failed open. */
+        FILE *zf = pack_lacks(compressed_path) ? NULL : fopen(compressed_path, "rb");
         if (zf) {
             g_assets_compressed = 1;
             long compressed_len;

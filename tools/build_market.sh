@@ -46,6 +46,9 @@ mkdir -p "$DEST_GAME"
 STAGE="$(mktemp -d "$DEST_GAME/.market-stage.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 python3 "$ROOT_DIR/tools/pack_market_assets.py" "$SOURCE_GAME/assets" "$STAGE/assets"
+# One archive instead of ~1000 files: each file opened on a memory stick
+# costs 10-50 ms (runtime/asset_pack.h).
+python3 "$ROOT_DIR/tools/build_asset_pack.py" "$STAGE/assets" --remove-loose
 cp EBOOT.PBP "$STAGE/EBOOT.PBP"
 
 # Replace generated assets and executable only; saves/config are untouched.

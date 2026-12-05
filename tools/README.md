@@ -24,6 +24,7 @@ Scripts that read the PC game take its folder (the one with `data/`, or
 | `fix_doorway_gradient_priority.py` | Doorway shading fix for converted maps |
 | `pack_audio.py` | Compress the folder's audio losslessly (NAUD: prediction + Rice coding, mono, volume aliases), about 4.6x smaller |
 | `restore_sprite_refs.py` | Give installed event scripts compiled without sprite references (Map055) one sprite per page again, from the PC data |
+| `build_asset_pack.py` | Write `assets/assets.pak`, every asset the EBOOT loads in one file (one open instead of one per file) |
 | `level_audio.py` | Even out the loudness of music and sound effects through each NAUD file's gain (the samples are not touched) |
 | `runtime_assets.py` | List or move asset files the EBOOT never loads |
 | `prepare_test_data.py` | Write the converter manifests the full test run reads |

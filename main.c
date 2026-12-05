@@ -15,6 +15,17 @@
 #include <string.h>
 #include <malloc.h>
 #include "runtime/perf_probe.h"
+#include "runtime/asset_pack.h"
+/* Assets come from assets/assets.pak when there is one (one open for the
+ * whole folder); anything it does not hold is opened from the folder. */
+static FILE *pack_folder_fopen(const char *path, const char *mode) { return fopen(path, mode); }
+static FILE *pack_fopen(const char *path, const char *mode)
+{
+    FILE *f = pack_open_entry(path, mode);
+    return f ? f : pack_folder_fopen(path, mode);
+}
+#undef fopen
+#define fopen pack_fopen
 #include "runtime/compressed_assets.h"
 
 PSP_MODULE_INFO("NARAKU PSP", PSP_MODULE_USER, 1, 78);
@@ -521,6 +532,11 @@ int main(int argc, char *argv[])
 #endif
     boot_diag_init(argv && argc > 0 ? argv[0] : NULL);
     boot_diag("01 main entered");
+    {
+        unsigned int packed = pack_init(ASSET_ROOT);
+        DIAG_LOG("asset pack: %u files%s", packed, packed ? "" : " (none, assets are read from the folder)");
+        (void)packed;
+    }
     (void)argv;
 
     /* Homebrew starts at 222 MHz; the full 333 MHz leaves headroom for zlib
