@@ -42,6 +42,9 @@ static int bgm_thread(SceSize args, void *argp)
     int16_t *buffer;
     int seen_generation = -1;
     int fade_stopped = 0;
+#ifdef NARAKU_DIAG_LOG
+    int diag_first_reads = 0;
+#endif
 
     (void)args;
     (void)argp;
@@ -66,7 +69,13 @@ static int bgm_thread(SceSize args, void *argp)
             path[sizeof(path) - 1] = '\0';
             seen_generation = g_bgm_generation;
             fade_stopped = 0;
-            if (path[0]) reader_open = pcm_reader_open(&reader, path);
+            if (path[0]) {
+                reader_open = pcm_reader_open(&reader, path);
+                if (!reader_open) DIAG_LOG("music could not be opened: %s", path);
+#ifdef NARAKU_DIAG_LOG
+                diag_first_reads = reader_open ? 2 : 0;
+#endif
+            }
         }
 
         if (!reader_open || fade_stopped) {
@@ -88,6 +97,18 @@ static int bgm_thread(SceSize args, void *argp)
                     memset((uint8_t *)buffer + got, 0, AUDIO_BYTES - got);
             }
             PERF_BGM_READ_END();
+#ifdef NARAKU_DIAG_LOG
+            if (diag_first_reads > 0) {
+                /* Silent music shows here as a peak of 0. */
+                int i, peak = 0;
+                --diag_first_reads;
+                for (i = 0; i < (int)(got / 2); ++i) {
+                    int v = buffer[i] < 0 ? -buffer[i] : buffer[i];
+                    if (v > peak) peak = v;
+                }
+                DIAG_LOG("music read %u bytes, peak %d, volume %d%%", (unsigned int)got, peak, g_bgm_volume);
+            }
+#endif
             {
                 int vol = PSP_AUDIO_VOLUME_MAX * g_bgm_volume / 100;
                 if (vol < 0) vol = 0;
@@ -111,6 +132,7 @@ static int bgm_thread(SceSize args, void *argp)
 
 static void start_bgm(void)
 {
+    naud_cache_init();
     int thid = sceKernelCreateThread(
         "NARAKU BGM", bgm_thread, 0x12, 0x2000 + DIAG_STACK_EXTRA, 0, NULL
     );

@@ -38,6 +38,7 @@ static unsigned int g_perf_cpu_us_max, g_perf_frame_opens, g_perf_frame_io_us, g
 static SceUID g_perf_main_thid;
 #ifdef NARAKU_DIAG_LOG
 static unsigned int g_diag_open_lines;   /* opens logged in this second */
+static unsigned int g_diag_failed_lines; /* failed opens logged in this second */
 #endif
 
 static FILE *perf_fopen(const char *path, const char *mode)
@@ -55,8 +56,7 @@ static FILE *perf_fopen(const char *path, const char *mode)
 #ifdef NARAKU_DIAG_LOG
     /* Every game-thread open, and failed or slow ones on any thread; at
      * most 40 lines a second so a file opened every frame cannot flood. */
-    if ((main_thread || !f || us > 30000) && g_diag_open_lines < 40) {
-        ++g_diag_open_lines;
+    if (!f ? g_diag_failed_lines++ < 40 : ((main_thread || us > 30000) && g_diag_open_lines++ < 40)) {
         diag_logf("open %s %u.%u ms %s (%s)", f ? "ok" : "FAILED", us / 1000, us % 1000 / 100, path, mode);
     }
 #endif

@@ -34,10 +34,98 @@ typedef struct {
 #endif
 } PcmReader;
 
+#ifndef DIAG_LOG
+#define DIAG_LOG(...) ((void)0)
+#endif
+
+/* Small audio files stay in memory after their first use. On a memory stick
+ * opening a file in the large assets folder takes 10-90 ms (the folder is
+ * searched entry by entry), which delayed every sound effect by up to
+ * 200 ms. Files up to NAUD_CACHE_FILE_MAX bytes are kept, up to
+ * NAUD_CACHE_TOTAL bytes in all; nothing is evicted, so a buffer stays valid
+ * while readers use it, and later files are simply opened as before. */
+#if defined(PSP) || defined(NAUD_FILE_CACHE)
+#define NAUD_CACHE_SLOTS 160
+#define NAUD_CACHE_FILE_MAX (160 * 1024)
+#define NAUD_CACHE_TOTAL (2 * 1024 * 1024)
+typedef struct { char path[96]; uint8_t *data; size_t size; } NaudCacheEntry;
+static NaudCacheEntry g_naud_cache[NAUD_CACHE_SLOTS];
+static volatile int g_naud_cache_count;
+static size_t g_naud_cache_bytes;
+#ifdef PSP
+static SceUID g_naud_cache_lock = -1;
+static void naud_cache_init(void)
+{
+    if (g_naud_cache_lock < 0) g_naud_cache_lock = sceKernelCreateSema("naud_cache", 0, 1, 1, NULL);
+}
+static void naud_cache_lock(void) { if (g_naud_cache_lock >= 0) sceKernelWaitSema(g_naud_cache_lock, 1, NULL); }
+static void naud_cache_unlock(void) { if (g_naud_cache_lock >= 0) sceKernelSignalSema(g_naud_cache_lock, 1); }
+#else
+static inline void naud_cache_init(void) {}
+static inline void naud_cache_lock(void) {}
+static inline void naud_cache_unlock(void) {}
+#endif
+
+static FILE *naud_fopen(const char *path)
+{
+    FILE *f;
+    long size;
+    uint8_t *data;
+    int i;
+    if (strlen(path) >= sizeof(g_naud_cache[0].path)) return fopen(path, "rb");
+    naud_cache_lock();
+    for (i = 0; i < g_naud_cache_count; ++i)
+        if (strcmp(g_naud_cache[i].path, path) == 0) {
+            FILE *m = fmemopen(g_naud_cache[i].data, g_naud_cache[i].size, "r");
+            naud_cache_unlock();
+            if (m) return m;
+            return fopen(path, "rb");
+        }
+    naud_cache_unlock();
+    f = fopen(path, "rb");
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0 || (size = ftell(f)) <= 0 || fseek(f, 0, SEEK_SET) != 0) {
+        rewind(f);
+        return f;
+    }
+    if (size > NAUD_CACHE_FILE_MAX || g_naud_cache_count >= NAUD_CACHE_SLOTS ||
+        g_naud_cache_bytes + (size_t)size > NAUD_CACHE_TOTAL)
+        return f;
+    data = (uint8_t *)malloc((size_t)size);
+    if (!data) return f;
+    if (fread(data, 1, (size_t)size, f) != (size_t)size) {
+        free(data);
+        rewind(f);
+        return f;
+    }
+    fclose(f);
+    naud_cache_lock();
+    if (g_naud_cache_count < NAUD_CACHE_SLOTS && g_naud_cache_bytes + (size_t)size <= NAUD_CACHE_TOTAL) {
+        NaudCacheEntry *e = &g_naud_cache[g_naud_cache_count];
+        strcpy(e->path, path);
+        e->data = data;
+        e->size = (size_t)size;
+        g_naud_cache_bytes += (size_t)size;
+        ++g_naud_cache_count;
+        f = fmemopen(data, (size_t)size, "r");
+        naud_cache_unlock();
+        return f ? f : fopen(path, "rb");
+    }
+    naud_cache_unlock();
+    /* Another thread filled the cache meanwhile: read this one from memory
+     * once anyway, then let it go with the reader. */
+    free(data);
+    return fopen(path, "rb");
+}
+#else
+static inline void naud_cache_init(void) {}
+static FILE *naud_fopen(const char *path) { return fopen(path, "rb"); }
+#endif
+
 static FILE *naud_open_header(const char *path, NaudHeader *header, char *alias, size_t alias_size)
 {
     uint8_t raw[NAUD_HEADER_BYTES];
-    FILE *f = fopen(path, "rb");
+    FILE *f = naud_fopen(path);
     if (!f) return NULL;
     if (fread(raw, 1, sizeof(raw), f) != sizeof(raw) || !naud_parse_header(raw, header)) {
         fclose(f);
@@ -96,6 +184,9 @@ static int pcm_reader_open_naud(PcmReader *reader, const char *path)
     reader->naud = 1;
     reader->naud_header = header;
     reader->naud_gain = gain;
+    DIAG_LOG("audio %s: %s, %d channel(s), %u frames, gain %d/4096", path + (len > 40 ? len - 40 : 0),
+             naud_path + (strlen(naud_path) > 40 ? strlen(naud_path) - 40 : 0),
+             header.channels, (unsigned int)header.total_frames, gain);
     return 1;
 }
 

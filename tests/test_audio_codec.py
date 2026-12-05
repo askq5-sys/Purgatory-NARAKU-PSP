@@ -27,6 +27,11 @@ int main(int argc, char **argv)
     long first = 0, second = 0;
     (void)argc;
     assert(pcm_reader_open(&r, argv[1]));
+#ifdef NAUD_FILE_CACHE
+    /* With the file cache the second open reads from memory. */
+    pcm_reader_close(&r);
+    assert(pcm_reader_open(&r, argv[1]));
+#endif
     for (int pass = 0; pass < 2; ++pass) {
         size_t got, k = 0;
         while ((got = pcm_reader_read(&r, buf, sizes[k++ % 4])) > 0) {
@@ -97,10 +102,18 @@ with tempfile.TemporaryDirectory() as td:
     c.write_text(HARNESS)
     subprocess.run(['cc', '-std=c99', '-O0', '-Wall', '-Werror', '-I', str(ROOT), str(c), '-o', str(exe)], check=True)
 
+    cached = d / 'h_cached'
+    subprocess.run(['cc', '-std=c99', '-O0', '-Wall', '-Werror', '-DNAUD_FILE_CACHE',
+                    '-D_POSIX_C_SOURCE=200809L', '-I', str(ROOT), str(c), '-o', str(cached)], check=True)
+
     def play(name):
         out = d / (name + '.out')
         subprocess.run([str(exe), str(d / (name + '.pcm')), str(out)], check=True)
-        return P.load(out)
+        got = P.load(out)
+        # The same through the in-memory file cache of small audio files.
+        subprocess.run([str(cached), str(d / (name + '.pcm')), str(out)], check=True)
+        assert np.array_equal(P.load(out), got), name + ' differs through the file cache'
+        return got
 
     assert np.array_equal(play('bgm_exact_1000'), music), 'lossless'
     got_title = play('bgm_title')
@@ -116,4 +129,4 @@ with tempfile.TemporaryDirectory() as td:
     write(d / 'se_edge.pcm', edge)
     P.convert(d, report=lines.append)
     assert np.array_equal(play('se_edge'), edge)
-print('PASS: NAUD audio is lossless (stereo, mid/side, mono, verbatim), aliases are within one step, loops and falls back to .pcm')
+print('PASS: NAUD audio is lossless (stereo, mid/side, mono, verbatim), also through the in-memory file cache; aliases are within one step, loops and falls back to .pcm')

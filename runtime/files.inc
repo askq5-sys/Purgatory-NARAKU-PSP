@@ -35,14 +35,49 @@ static size_t read_chunked(void *dst, size_t size, FILE *f)
     return done;
 }
 
+/* Reads an open plain file of exactly expected_size bytes and closes it. */
+static void *load_plain_file(FILE *f, size_t expected_size)
+{
+    void *data = memalign(16, expected_size);
+    if (!data) {
+        fclose(f);
+        return NULL;
+    }
+
+    size_t got = read_chunked(data, expected_size, f);
+    int extra = fgetc(f);
+    fclose(f);
+
+    if (got != expected_size || extra != EOF) {
+        free(data);
+        return NULL;
+    }
+
+    sceKernelDcacheWritebackInvalidateAll();
+    return data;
+}
+
+#ifdef NARAKU_COMPRESSED_ASSETS
+/* Whether the installed assets are compressed: -1 not known yet, 0 plain
+ * files (a game folder installed for PPSSPP), 1 NAME.z files (release).
+ * Opening a missing file costs about 80 ms on a memory stick, so once a
+ * plain file was found where no .z exists, plain files are tried first. */
+static int g_assets_compressed = -1;
+#endif
+
 static void *load_exact_file(const char *path, size_t expected_size)
 {
 #ifdef NARAKU_COMPRESSED_ASSETS
+    if (g_assets_compressed == 0) {
+        FILE *f = fopen(path, "rb");
+        if (f) return load_plain_file(f, expected_size);
+    }
     char compressed_path[256];
     int path_len = snprintf(compressed_path, sizeof(compressed_path), "%s.z", path);
     if (path_len > 0 && (size_t)path_len < sizeof(compressed_path)) {
         FILE *zf = fopen(compressed_path, "rb");
         if (zf) {
+            g_assets_compressed = 1;
             long compressed_len;
             uint8_t *compressed = NULL;
             void *data = NULL;
@@ -73,24 +108,10 @@ static void *load_exact_file(const char *path, size_t expected_size)
 #endif
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
-
-    void *data = memalign(16, expected_size);
-    if (!data) {
-        fclose(f);
-        return NULL;
-    }
-
-    size_t got = read_chunked(data, expected_size, f);
-    int extra = fgetc(f);
-    fclose(f);
-
-    if (got != expected_size || extra != EOF) {
-        free(data);
-        return NULL;
-    }
-
-    sceKernelDcacheWritebackInvalidateAll();
-    return data;
+#ifdef NARAKU_COMPRESSED_ASSETS
+    if (g_assets_compressed < 0) g_assets_compressed = 0;
+#endif
+    return load_plain_file(f, expected_size);
 }
 
 #ifdef NARAKU_SWIZZLE_TEXTURES

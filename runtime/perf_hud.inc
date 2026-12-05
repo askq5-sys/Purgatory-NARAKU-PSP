@@ -108,7 +108,7 @@ static void perf_frame_done(int map_id)
         diag_logf("%.*s | %.*s | %.*s", g_perf_text_len, g_perf_text, g_perf_text2_len, g_perf_text2,
                   g_perf_text3_len, g_perf_text3);
         g_perf_slow_lines = 0;
-        g_diag_open_lines = 0;
+        g_diag_open_lines = g_diag_failed_lines = 0;
 #endif
         g_perf_frames = g_perf_work_sum = g_perf_work_max = 0;
         g_perf_window_start = now;
