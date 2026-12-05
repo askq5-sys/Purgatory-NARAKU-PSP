@@ -55,6 +55,23 @@ int main(int argc, char **argv)
         fclose(p); fclose(q); fclose(loose);
         assert(!pack_lacks(path));
     }
+    {   /* after a sleep the open pack cannot be read: it is opened again */
+        FILE *p, *loose;
+        long n;
+        snprintf(path, sizeof path, "%s%s", prefix, g_pack_names + g_pack_entries[count - 1].name);
+        p = pack_open_entry(path, "rb");
+        loose = fopen(path, "rb");
+        assert(p && loose);
+        close(g_pack_fd);                                 /* the descriptor goes dead */
+        n = (long)fread(a, 1, sizeof a, p);
+        assert(n == file_size(path) || n == (long)sizeof a);
+        assert((long)fread(b, 1, (size_t)n, loose) == n && !memcmp(a, b, (size_t)n));
+        fclose(p); fclose(loose);
+        g_pack_fd = 9999;                                 /* not a descriptor at all */
+        p = pack_open_entry(path, "rb");
+        assert(p && fgetc(p) == b[0]);
+        fclose(p);
+    }
     snprintf(path, sizeof path, "%snot_there.bin", prefix);
     assert(!pack_open_entry(path, "rb") && pack_lacks(path));
     snprintf(path, sizeof path, "%s%s", prefix, g_pack_names + g_pack_entries[0].name);
@@ -102,4 +119,4 @@ with tempfile.TemporaryDirectory() as td:
     names = [p.name for p in B.pack_files(assets)]
     assert 'leftover_dialog_page.png' not in names and B.PACK_NAME not in names
 print('PASS: the asset pack serves every file byte for byte through stdio, from several readers at once, '
-      'falls back for missing names and ignores a damaged pack')
+      'opens itself again when its descriptor stops working, falls back for missing names and ignores a damaged pack')

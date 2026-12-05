@@ -34,13 +34,11 @@ typedef SceUID PackFd;
 static SceUID g_pack_lock = -1;
 static int pack_os_pread(PackFd fd, void *buf, uint32_t n, uint32_t at)
 {
-    int got;
-    sceKernelWaitSema(g_pack_lock, 1, NULL);
-    got = sceIoLseek32(fd, (int)at, PSP_SEEK_SET) == (int)at ? sceIoRead(fd, buf, n) : -1;
-    sceKernelSignalSema(g_pack_lock, 1);
-    return got;
+    return sceIoLseek32(fd, (int)at, PSP_SEEK_SET) == (int)at ? sceIoRead(fd, buf, n) : -1;
 }
 #define pack_lock_init() (g_pack_lock = sceKernelCreateSema("asset_pack", 0, 1, 1, NULL))
+#define pack_lock() sceKernelWaitSema(g_pack_lock, 1, NULL)
+#define pack_unlock() sceKernelSignalSema(g_pack_lock, 1)
 #else
 #include <fcntl.h>
 #include <unistd.h>
@@ -53,6 +51,8 @@ static int pack_os_pread(PackFd fd, void *buf, uint32_t n, uint32_t at)
     return (int)pread(fd, buf, n, (off_t)at);
 }
 #define pack_lock_init() ((void)0)
+#define pack_lock() ((void)0)
+#define pack_unlock() ((void)0)
 #endif
 
 typedef struct { uint32_t name, offset, size; } PackEntry;
@@ -63,6 +63,7 @@ static PackEntry *g_pack_entries;
 static char *g_pack_names;
 static uint32_t g_pack_names_bytes;
 static char g_pack_prefix[96];
+static char g_pack_path[160];
 static size_t g_pack_prefix_len;
 
 static uint32_t pack_u32(const uint8_t *p)
@@ -79,6 +80,27 @@ static void pack_close(void)
     g_pack_entries = NULL;
     g_pack_names = NULL;
     g_pack_count = 0;
+    g_pack_path[0] = '\0';
+}
+
+/* Reads n bytes at offset at of the pack. After the PSP sleeps, a file
+ * opened before can no longer be read: a short or failed read closes the
+ * pack and opens it again by name, once per call, so the game goes on
+ * reading after a resume (and tries again on the next read if the stick
+ * is not back yet). */
+static int pack_read_at(void *buf, uint32_t n, uint32_t at)
+{
+    int got;
+    pack_lock();
+    got = PACK_BAD_FD(g_pack_fd) ? -1 : pack_os_pread(g_pack_fd, buf, n, at);
+    if (got != (int)n && g_pack_path[0]) {
+        if (!PACK_BAD_FD(g_pack_fd)) pack_os_close(g_pack_fd);
+        g_pack_fd = pack_os_open(g_pack_path);
+        if (PACK_BAD_FD(g_pack_fd)) g_pack_fd = -1;
+        else got = pack_os_pread(g_pack_fd, buf, n, at);
+    }
+    pack_unlock();
+    return got;
 }
 
 /* Opens prefix + "assets.pak" and reads its index; paths that start with
@@ -100,7 +122,8 @@ static uint32_t pack_init(const char *prefix)
     g_pack_fd = pack_os_open(path);
     if (PACK_BAD_FD(g_pack_fd)) { g_pack_fd = -1; return 0; }
     pack_lock_init();
-    if (pack_os_pread(g_pack_fd, head, 12, 0) != 12 || memcmp(head, "NPK1", 4) != 0) { pack_close(); return 0; }
+    memcpy(g_pack_path, path, sizeof(g_pack_path));
+    if (pack_read_at(head, 12, 0) != 12 || memcmp(head, "NPK1", 4) != 0) { pack_close(); return 0; }
     count = pack_u32(head + 4);
     names = pack_u32(head + 8);
     if (!count || count > 65536 || !names || names > (1u << 22)) { pack_close(); return 0; }
@@ -108,8 +131,8 @@ static uint32_t pack_init(const char *prefix)
     g_pack_entries = (PackEntry *)malloc((size_t)count * sizeof(PackEntry));
     g_pack_names = (char *)malloc(names);
     if (!table || !g_pack_entries || !g_pack_names ||
-        pack_os_pread(g_pack_fd, table, count * 12u, 12) != (int)(count * 12u) ||
-        pack_os_pread(g_pack_fd, g_pack_names, names, 12 + count * 12u) != (int)names ||
+        pack_read_at(table, count * 12u, 12) != (int)(count * 12u) ||
+        pack_read_at(g_pack_names, names, 12 + count * 12u) != (int)names ||
         g_pack_names[names - 1] != '\0') {
         free(table);
         pack_close();
@@ -134,7 +157,7 @@ static uint32_t pack_init(const char *prefix)
     /* The last byte must be there: a pack cut short is not used at all. */
     {
         uint8_t last;
-        if (file_end > data_start && pack_os_pread(g_pack_fd, &last, 1, file_end - 1) != 1) { pack_close(); return 0; }
+        if (file_end > data_start && pack_read_at(&last, 1, file_end - 1) != 1) { pack_close(); return 0; }
     }
     g_pack_count = count;
     g_pack_names_bytes = names;
@@ -161,7 +184,7 @@ static int pack_cookie_read(void *cookie, char *buf, int n)
     int got;
     if (n <= 0 || c->pos >= c->size) return 0;
     if ((uint32_t)n > c->size - c->pos) n = (int)(c->size - c->pos);
-    got = pack_os_pread(g_pack_fd, buf, (uint32_t)n, c->base + c->pos);
+    got = pack_read_at(buf, (uint32_t)n, c->base + c->pos);
     if (got < 0) return -1;
     c->pos += (uint32_t)got;
     return got;
