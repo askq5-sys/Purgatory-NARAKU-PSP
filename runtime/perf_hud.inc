@@ -10,8 +10,12 @@
  * the spot, the slowest Show Picture and the slowest message text build in
  * the last second, and the longest sound effect delay in the last second
  * with the sound effects lost since startup (runtime/perf_probe.h).
- * The third line shows the share of the last second the audio threads spent
- * decoding music and sounds, and the longest single read.
+ * The third line shows the CPU clock, the longest CPU part of a frame (all
+ * before the wait for the GE), the longest wait for the GE to finish
+ * drawing a frame, the files the game thread opened in the last second and
+ * the time it spent opening and reading them, and the share of the last
+ * second the audio threads spent decoding music and sounds. Together with
+ * "work" this tells whether a slow frame is CPU, GE or memory stick time.
  * The map number helps to report where something happened; menus (title,
  * inventory, save/load) count as their own frames and show "Menu".
  * "heap" is the memory malloc hands out now and the most it has taken from
@@ -23,12 +27,16 @@
 #include <malloc.h>
 static unsigned long long g_perf_after_vblank, g_perf_window_start;
 static unsigned int g_perf_frames, g_perf_work_sum, g_perf_work_max;
-static char g_perf_text[96], g_perf_text2[96], g_perf_text3[64];
+static char g_perf_text[96], g_perf_text2[96], g_perf_text3[80];
 static int g_perf_text_len, g_perf_text2_len, g_perf_text3_len;
 static unsigned int g_perf_heap_peak;
+#ifdef NARAKU_DIAG_LOG
+static unsigned int g_perf_slow_lines;   /* slow frames logged in this second */
+#endif
 
 static void perf_after_vblank(void)
 {
+    if (!g_perf_main_thid) g_perf_main_thid = sceKernelGetThreadId();
     g_perf_after_vblank = sceKernelGetSystemTimeWide();
     if (!g_perf_window_start) g_perf_window_start = g_perf_after_vblank;
 }
@@ -41,6 +49,21 @@ static void perf_frame_done(int map_id)
     work = (unsigned int)(now - g_perf_after_vblank);
     g_perf_work_sum += work;
     if (work > g_perf_work_max) g_perf_work_max = work;
+    {
+        /* CPU part: everything before the wait for the GE. */
+        unsigned int cpu = work > g_perf_frame_ge_us ? work - g_perf_frame_ge_us : 0;
+        if (cpu > g_perf_cpu_us_max) g_perf_cpu_us_max = cpu;
+#ifdef NARAKU_DIAG_LOG
+        if (work > 50000u && g_perf_slow_lines < 10) {
+            ++g_perf_slow_lines;
+            diag_logf("slow frame %s%d: work %u ms = cpu %u + ge %u; files %u opened, %u ms io",
+                      map_id > 0 ? "Map" : "Menu ", map_id > 0 ? map_id : 0,
+                      work / 1000, cpu / 1000, g_perf_frame_ge_us / 1000,
+                      g_perf_frame_opens, g_perf_frame_io_us / 1000);
+        }
+#endif
+    }
+    g_perf_frame_opens = g_perf_frame_io_us = g_perf_frame_ge_us = 0;
     ++g_perf_frames;
     elapsed = (unsigned int)(now - g_perf_window_start);
     if (elapsed >= 1000000u) {
@@ -67,17 +90,26 @@ static void perf_frame_done(int map_id)
             /* tenths of a percent of the window */
             unsigned int share = (unsigned int)((unsigned long long)g_perf_decode_us_sum * 1000ull / elapsed);
             g_perf_text3_len = snprintf(g_perf_text3, sizeof(g_perf_text3),
-                "audio decode %u.%u%% CPU, longest %u.%u ms", share / 10, share % 10,
-                g_perf_decode_us_max / 1000, g_perf_decode_us_max % 1000 / 100);
+                "%dMHz cpu %ums ge %ums io %u/%ums audio %u.%u%%",
+                scePowerGetCpuClockFrequency(),
+                g_perf_cpu_us_max / 1000, g_perf_ge_us_max / 1000,
+                g_perf_io_opens, g_perf_io_us / 1000, share / 10, share % 10);
             if (g_perf_text3_len < 0) g_perf_text3_len = 0;
             if (g_perf_text3_len >= (int)sizeof(g_perf_text3)) g_perf_text3_len = (int)sizeof(g_perf_text3) - 1;
         }
         g_perf_bgm_read_max = g_perf_pic_us_max = g_perf_text_us_max = g_perf_se_us_max = 0;
         g_perf_decode_us_sum = g_perf_decode_us_max = 0;
+        g_perf_ge_us_max = g_perf_io_opens = g_perf_io_us = g_perf_cpu_us_max = 0;
         if (g_perf_text2_len < 0) g_perf_text2_len = 0;
         if (g_perf_text2_len >= (int)sizeof(g_perf_text2)) g_perf_text2_len = (int)sizeof(g_perf_text2) - 1;
         if (g_perf_text_len < 0) g_perf_text_len = 0;
         if (g_perf_text_len >= (int)sizeof(g_perf_text)) g_perf_text_len = (int)sizeof(g_perf_text) - 1;
+#ifdef NARAKU_DIAG_LOG
+        diag_logf("%.*s | %.*s | %.*s", g_perf_text_len, g_perf_text, g_perf_text2_len, g_perf_text2,
+                  g_perf_text3_len, g_perf_text3);
+        g_perf_slow_lines = 0;
+        g_diag_open_lines = 0;
+#endif
         g_perf_frames = g_perf_work_sum = g_perf_work_max = 0;
         g_perf_window_start = now;
     }

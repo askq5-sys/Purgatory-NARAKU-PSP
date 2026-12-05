@@ -115,6 +115,15 @@ the heap in use / the most the heap has grown to. Without the option the
 EBOOT is unchanged. The build scripts pass every option explicitly, so a value
 left in the CMake cache never reaches a normal or release build.
 
+For testing on a PSP, `tools/build_psp_test.sh [OUTPUT_DIR]` builds the release
+configuration with the HUD and `NARAKU_DIAG_LOG`: it reads the release assets,
+so only `EBOOT.PBP` in the installed `NARAKU` folder is replaced. The game
+then writes `naraku_log.txt` next to the EBOOT (the previous run's log is kept
+as `naraku_log_prev.txt`): firmware, clocks and memory at startup, every
+startup step, the HUD values once a second, each slow frame split into CPU,
+GE and memory stick time, files the game opens and how long that takes, map
+loads, pictures read, and lost sound effects.
+
 `NARAKU_SWIZZLE_TEXTURES=ON` (environment or `-D`) stores the map tile atlases, event sprite
 atlases, character atlases, A1 veil, fog and parallax in the GE block
 ("swizzled") layout, which the PSP samples faster. The pictures on screen are
@@ -181,6 +190,7 @@ Tests read the combined source through `tests/source_util.py`.
 | `world_draw.inc` | Camera, tiles, event sprites, pictures |
 | `event_routes.inc` | Move routes, scripted actors |
 | `perf_hud.inc` | Frame-time counter (`NARAKU_PERF_HUD` builds) |
+| `perf_probe.h`, `diag_log.h` | HUD probes; diagnostic log (`NARAKU_DIAG_LOG` builds) |
 | `world_frame.inc` | Picture animation, special rooms, frame rendering |
 | `vm_text.inc` | Script VM: flashes, tints, messages, choices |
 | `vm_interpreter.inc` | Script VM: commands, move routes, transfers |

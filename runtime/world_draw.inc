@@ -687,7 +687,7 @@ static void picture_prefetch(int resource_id)
     if (!g_prefetch_texture) return;
     g_prefetch_key = key;
     g_prefetch_state = PREFETCH_LOADING;
-    thid = sceKernelCreateThread("NARAKU PIC", picture_prefetch_thread, 0x30, 0x2000, 0, NULL);
+    thid = sceKernelCreateThread("NARAKU PIC", picture_prefetch_thread, 0x30, 0x2000 + DIAG_STACK_EXTRA, 0, NULL);
     if (thid < 0 || sceKernelStartThread(thid, 0, NULL) < 0) {
         free(g_prefetch_texture);
         g_prefetch_texture = NULL;
@@ -812,6 +812,7 @@ static void picture_show(int number, int resource_id, int origin,
         fclose(fp);
         sceKernelDcacheWritebackInvalidateAll();
         PERF_TIME_END(read, g_perf_pic_us_max);
+        PERF_TIME_LOG(read, 0, "picture %d read from the memory stick in", resource_id);
     }
     slot->cache_key = cache_key;
     memcpy(slot->cache_header, header, sizeof(slot->cache_header));

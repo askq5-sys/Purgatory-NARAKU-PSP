@@ -504,7 +504,7 @@ static void render_world(
 
     perf_hud_draw();
     sceGuFinish();
-    sceGuSync(0, 0);
+    PERF_GE_SYNC();
     perf_frame_done(m->id);
     sceDisplayWaitVblankStart();
     perf_after_vblank();

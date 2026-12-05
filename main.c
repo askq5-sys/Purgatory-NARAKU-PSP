@@ -327,7 +327,11 @@ static void boot_diag_error(const char *message)
 }
 #else
 static void boot_diag_init(const char *argv0) { (void)argv0; }
-static void boot_diag(const char *stage) { (void)stage; }
+static void boot_diag(const char *stage)
+{
+    DIAG_LOG("startup %s, free memory %d KB", stage, sceKernelTotalFreeMemSize() / 1024);
+    (void)stage;
+}
 static void boot_diag_error(const char *message) { (void)message; }
 #endif
 
@@ -498,6 +502,12 @@ int main(int argc, char *argv[])
     uint32_t prev_buttons = 0;
 
     (void)argc;
+#ifdef NARAKU_PERF_HUD
+    g_perf_main_thid = sceKernelGetThreadId();
+#endif
+#ifdef NARAKU_DIAG_LOG
+    diag_start();
+#endif
     boot_diag_init(argv && argc > 0 ? argv[0] : NULL);
     boot_diag("01 main entered");
     (void)argv;

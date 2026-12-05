@@ -8,6 +8,7 @@
 static void set_bgm_track(const char *path)
 {
     if (!path) path = "";
+    DIAG_LOG("music: %s", path[0] ? path : "(stop)");
     strncpy(g_bgm_path, path, sizeof(g_bgm_path) - 1);
     g_bgm_path[sizeof(g_bgm_path) - 1] = '\0';
     g_bgm_fade_us = 0;
@@ -23,7 +24,10 @@ static volatile unsigned int g_perf_bgm_read_max, g_perf_bgm_late;
 #define PERF_BGM_READ_END() do { \
         unsigned int us_ = (unsigned int)(sceKernelGetSystemTimeWide() - perf_bgm_t0); \
         if (us_ > g_perf_bgm_read_max) g_perf_bgm_read_max = us_; \
-        if (us_ > PERF_BGM_BUFFER_US) ++g_perf_bgm_late; \
+        if (us_ > PERF_BGM_BUFFER_US) { \
+            ++g_perf_bgm_late; \
+            DIAG_LOG("music read took %u ms, longer than a buffer plays: gap", us_ / 1000); \
+        } \
     } while (0)
 #else
 #define PERF_BGM_READ_BEGIN() do { } while (0)
@@ -108,7 +112,7 @@ static int bgm_thread(SceSize args, void *argp)
 static void start_bgm(void)
 {
     int thid = sceKernelCreateThread(
-        "NARAKU BGM", bgm_thread, 0x12, 0x2000, 0, NULL
+        "NARAKU BGM", bgm_thread, 0x12, 0x2000 + DIAG_STACK_EXTRA, 0, NULL
     );
     if (thid >= 0) sceKernelStartThread(thid, 0, NULL);
 }
@@ -128,6 +132,7 @@ static int se_thread(SceSize args, void *argp)
     memset(&reader, 0, sizeof(reader));
     if (!pcm_reader_open(&reader, job->path)) {
         PERF_COUNT(g_perf_se_lost);
+        DIAG_LOG("sound effect lost, file did not open: %s", job->path);
         sceKernelExitDeleteThread(0);
     }
 
@@ -136,6 +141,7 @@ static int se_thread(SceSize args, void *argp)
     );
     if (channel < 0) {
         PERF_COUNT(g_perf_se_lost);
+        DIAG_LOG("sound effect lost, no free audio channel (%x): %s", (unsigned int)channel, job->path);
         pcm_reader_close(&reader);
         sceKernelExitDeleteThread(0);
     }
@@ -212,9 +218,12 @@ static void play_se_async_limited(const char *path, size_t max_bytes, size_t fad
 #endif
 
     thid = sceKernelCreateThread(
-        "NARAKU SE", se_thread, 0x13, 0x2000, 0, NULL
+        "NARAKU SE", se_thread, 0x13, 0x2000 + DIAG_STACK_EXTRA, 0, NULL
     );
-    if (thid < 0 || sceKernelStartThread(thid, sizeof(job), &job) < 0) PERF_COUNT(g_perf_se_lost);
+    if (thid < 0 || sceKernelStartThread(thid, sizeof(job), &job) < 0) {
+        PERF_COUNT(g_perf_se_lost);
+        DIAG_LOG("sound effect lost, thread did not start (%x): %s", (unsigned int)thid, job.path);
+    }
 }
 
 static void play_se_async(const char *path)

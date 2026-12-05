@@ -23,6 +23,8 @@ pre='''#include <stdint.h>
 #define PERF_COUNT(c) ((void)0)
 #define PERF_TIME_BEGIN(n) do { } while (0)
 #define PERF_TIME_END(n, m) do { } while (0)
+#define PERF_TIME_LOG(n, l, ...) do { } while (0)
+#define DIAG_LOG(...) ((void)0)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

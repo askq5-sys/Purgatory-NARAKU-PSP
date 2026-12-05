@@ -147,7 +147,7 @@ static void ui_frame_end(void)
 {
     perf_hud_draw();
     sceGuFinish();
-    sceGuSync(0, 0);
+    PERF_GE_SYNC();
     perf_frame_done(0);
     sceDisplayWaitVblankStart();
     perf_after_vblank();

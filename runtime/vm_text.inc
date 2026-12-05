@@ -260,6 +260,7 @@ static void vm_wait_text_page(
             PERF_TIME_BEGIN(text);
             rebuild_runtime_message_surface();
             PERF_TIME_END(text, g_perf_text_us_max);
+            PERF_TIME_LOG(text, 16000, "%s", "slow message text build:");
         }
     else
         g_runtime_message_surface_ready = 0;

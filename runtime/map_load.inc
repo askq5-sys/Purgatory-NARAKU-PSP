@@ -162,6 +162,21 @@ fail:
     return 0;
 }
 
+#ifdef NARAKU_DIAG_LOG
+/* Map loads in the log: how long, and the heap afterwards. */
+static int diag_load_map(MapState *m, int map_id)
+{
+    unsigned long long t0 = sceKernelGetSystemTimeWide();
+    int ok = load_map(m, map_id);
+    unsigned int us = (unsigned int)(sceKernelGetSystemTimeWide() - t0);
+    struct mallinfo mi = mallinfo();
+    diag_logf("map %d %s in %u ms, heap %u KB", map_id, ok ? "loaded" : "FAILED to load",
+              us / 1000, (unsigned int)mi.uordblks / 1024);
+    return ok;
+}
+#define load_map diag_load_map
+#endif
+
 static uint16_t map_word(const MapState *m, int z, int x, int y)
 {
     int cell = (z * m->h + y) * m->w + x;
