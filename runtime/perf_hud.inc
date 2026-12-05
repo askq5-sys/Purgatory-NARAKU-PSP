@@ -32,6 +32,58 @@ static int g_perf_text_len, g_perf_text2_len, g_perf_text3_len;
 static unsigned int g_perf_heap_peak;
 #ifdef NARAKU_DIAG_LOG
 static unsigned int g_perf_slow_lines;   /* slow frames logged in this second */
+
+/* GE time per layer of the world frame (diagnostic log). Every other second
+ * one frame waits for the GE after each layer, so the time between marks is
+ * that layer's drawing; the frame is logged as "ge layers". */
+enum { GE_CLEAR, GE_TILES_LOW, GE_ACTORS, GE_TILES_HIGH, GE_EFFECTS, GE_PICS_LOW,
+       GE_A1, GE_FOG, GE_PICS_HIGH, GE_OVERLAYS, GE_LAYERS };
+static const char *const g_ge_layer_names[GE_LAYERS] = {
+    "clear+parallax", "tiles low", "actors", "tiles high", "balloon+tone",
+    "pictures low", "A1", "fog", "pictures high", "text+fades"
+};
+static int g_ge_probe_frame, g_ge_probe_next;
+static unsigned long long g_ge_probe_t;
+static unsigned int g_ge_probe_us[GE_LAYERS];
+static void diag_ge_begin(void)
+{
+    g_ge_probe_frame = g_ge_probe_next;
+    g_ge_probe_next = 0;
+    if (g_ge_probe_frame) {
+        memset(g_ge_probe_us, 0, sizeof(g_ge_probe_us));
+        g_ge_probe_t = sceKernelGetSystemTimeWide();
+    }
+}
+static void diag_ge_mark(int layer)
+{
+    unsigned long long now;
+    if (!g_ge_probe_frame) return;
+    sceGuFinish();
+    sceGuSync(0, 0);
+    now = sceKernelGetSystemTimeWide();
+    g_ge_probe_us[layer] += (unsigned int)(now - g_ge_probe_t);
+    sceGuStart(GU_DIRECT, gu_list);
+    g_ge_probe_t = sceKernelGetSystemTimeWide();
+}
+static void diag_ge_end(int map_id)
+{
+    char line[256];
+    int i, n;
+    if (!g_ge_probe_frame) return;
+    g_ge_probe_frame = 0;
+    n = snprintf(line, sizeof(line), "ge layers Map%d (ms):", map_id);
+    for (i = 0; i < GE_LAYERS && n > 0 && n < (int)sizeof(line); ++i)
+        n += snprintf(line + n, sizeof(line) - (size_t)n, " %s %u.%u%s", g_ge_layer_names[i],
+                      g_ge_probe_us[i] / 1000, g_ge_probe_us[i] % 1000 / 100, i + 1 < GE_LAYERS ? "," : "");
+    diag_logf("%s", line);
+}
+#define DIAG_GE_BEGIN() diag_ge_begin()
+#define DIAG_GE_MARK(layer) diag_ge_mark(layer)
+#define DIAG_GE_END(map_id) diag_ge_end(map_id)
+#else
+#define DIAG_GE_BEGIN() ((void)0)
+#define DIAG_GE_MARK(layer) ((void)0)
+#define DIAG_GE_END(map_id) ((void)0)
 #endif
 
 static void perf_after_vblank(void)
@@ -109,6 +161,10 @@ static void perf_frame_done(int map_id)
                   g_perf_text3_len, g_perf_text3);
         g_perf_slow_lines = 0;
         g_diag_open_lines = g_diag_failed_lines = 0;
+        {
+            static int every_other;
+            g_ge_probe_next = (every_other ^= 1);
+        }
 #endif
         g_perf_frames = g_perf_work_sum = g_perf_work_max = 0;
         g_perf_window_start = now;
@@ -126,6 +182,9 @@ static void perf_hud_draw(void)
         draw_utf8_wrapped(g_perf_text3, (size_t)g_perf_text3_len, 4.0f, 30.0f, (float)SCREEN_W - 4.0f, 1);
 }
 #else
+#define DIAG_GE_BEGIN() ((void)0)
+#define DIAG_GE_MARK(layer) ((void)0)
+#define DIAG_GE_END(map_id) ((void)0)
 static inline void perf_after_vblank(void) {}
 static inline void perf_frame_done(int map_id) { (void)map_id; }
 static inline void perf_hud_draw(void) {}

@@ -302,6 +302,7 @@ static void render_world(
     tick_stage_parallel(m);
     vm_tick_world_tint();
     sceGuStart(GU_DIRECT, gu_list);
+    DIAG_GE_BEGIN();
     sceGuClearColor(0xFF000000);
     sceGuClear(GU_COLOR_BUFFER_BIT);
 
@@ -321,7 +322,9 @@ static void render_world(
         }
         set_pixel_art_texture_state();
     }
+    DIAG_GE_MARK(GE_CLEAR);
     draw_map_pass(m, 0, camera_x, camera_y, origin_x, origin_y);
+    DIAG_GE_MARK(GE_TILES_LOW);
 
     draw_event_sprites(
         m, 0, 0, player_world_y,
@@ -363,12 +366,14 @@ static void render_world(
     draw_story_key_foreground(m, actor_camera_x, actor_camera_y, origin_x, origin_y,
                               1, player_world_y);
 
+    DIAG_GE_MARK(GE_ACTORS);
     draw_map_pass(m, 1, camera_x, camera_y, origin_x, origin_y);
 
     draw_event_sprites(
         m, 2, 0, player_world_y,
         camera_x, camera_y, origin_x, origin_y
     );
+    DIAG_GE_MARK(GE_TILES_HIGH);
 
     if (g_balloon_frames > 0 && g_balloon_atlas) {
         float bx=player_screen_x, by=player_screen_y-39.0f;
@@ -432,7 +437,9 @@ static void render_world(
         sceGuBlendFunc(GU_ADD,GU_SRC_ALPHA,GU_ONE_MINUS_SRC_ALPHA,0,0);
     }
 
+    DIAG_GE_MARK(GE_EFFECTS);
     draw_vm_pictures(1, m->id==114);
+    DIAG_GE_MARK(GE_PICS_LOW);
     {
         void *a1_overlay = NULL;
         int veil_active = g_picture6_visible || g_switches[20];
@@ -466,11 +473,14 @@ static void render_world(
             }
         }
 
+        DIAG_GE_MARK(GE_A1);
         /* Picture #7 in the original: animated black fog/vignette above A1. */
         draw_fog_a1_overlay(veil_active);
+        DIAG_GE_MARK(GE_FOG);
     }
 
     draw_vm_pictures(0, m->id==114);
+    DIAG_GE_MARK(GE_PICS_HIGH);
     if (g_scroll_text) draw_utf8_wrapped(g_scroll_text,g_scroll_text_len,36,g_scroll_text_y,444,512);
 
     draw_runtime_message_overlay();
@@ -502,6 +512,8 @@ static void render_world(
         );
     }
 
+    DIAG_GE_MARK(GE_OVERLAYS);
+    DIAG_GE_END(m->id);
     perf_hud_draw();
     sceGuFinish();
     PERF_GE_SYNC();
