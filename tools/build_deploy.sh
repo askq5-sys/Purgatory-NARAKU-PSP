@@ -75,8 +75,9 @@ done
 if [[ -n "$original_data" ]]; then
     python3 "$ROOT_DIR/tools/fix_doorway_gradient_priority.py" "$original_data" "$DEST/assets"
     python3 "$ROOT_DIR/tools/refresh_vm_text.py" "$(dirname "$original_data")" "$DEST/assets"
+    python3 "$ROOT_DIR/tools/restore_sprite_refs.py" "$(dirname "$original_data")" "$DEST/assets"
 else
-    echo "PC game data not found; doorway fix and script text refresh skipped (set NARAKU_ORIGINAL_DATA to its data folder)."
+    echo "PC game data not found; doorway fix, script text refresh and sprite references skipped (set NARAKU_ORIGINAL_DATA to its data folder)."
 fi
 
 if python3 -c "import numpy" 2>/dev/null; then
