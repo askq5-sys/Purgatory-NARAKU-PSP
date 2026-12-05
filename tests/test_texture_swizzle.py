@@ -35,6 +35,24 @@ int main(void)
         for (int i = 0; i < w * h; ++i) assert(a[i] == b[i]);
         free(in); free(a); free(b);
     }
+    /* In-place band swizzle of a row range equals the full swizzle there
+     * and leaves the other bands alone. */
+    {
+        int w = 512, h = 256;
+        static uint32_t tmp[512 * 8];
+        uint32_t *in = malloc((size_t)w * h * 4), *full = malloc((size_t)w * h * 4), *part = malloc((size_t)w * h * 4);
+        for (int i = 0; i < w * h; ++i) in[i] = (uint32_t)i * 2246822519u + 7u;
+        swizzle_8888(full, in, w, h);
+        for (int y0 = 0; y0 < h; y0 += 37) for (int y1 = y0; y1 < h; y1 += 53) {
+            for (int i = 0; i < w * h; ++i) part[i] = in[i];
+            swizzle_8888_rows_inplace(part, w, h, y0, y1, tmp);
+            for (int i = 0; i < w * h; ++i) {
+                int band = i / (w * 8);
+                assert(part[i] == ((band >= y0 / 8 && band <= y1 / 8) ? full[i] : in[i]));
+            }
+        }
+        free(in); free(full); free(part);
+    }
     int t[SWIZZLED_TEXTURE_SLOTS + 1];
     for (int i = 0; i < SWIZZLED_TEXTURE_SLOTS; ++i) assert(texture_mark_swizzled(&t[i]));
     assert(!texture_mark_swizzled(&t[SWIZZLED_TEXTURE_SLOTS]));

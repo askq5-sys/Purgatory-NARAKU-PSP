@@ -23,6 +23,23 @@ static void swizzle_8888(uint32_t *out, const uint32_t *in, int width, int heigh
         }
 }
 
+/* Swizzle rows y0..y1 of a plain texture in place. Each 8-row band holds
+ * the same bytes in both layouts, so the band range covering y0..y1 is
+ * rearranged band by band through tmp (width * 8 words). Bands outside the
+ * range are left as they are. */
+static void swizzle_8888_rows_inplace(uint32_t *texture, int width, int height,
+                                      int y0, int y1, uint32_t *tmp)
+{
+    int band;
+    if (y0 < 0) y0 = 0;
+    if (y1 >= height) y1 = height - 1;
+    for (band = y0 / 8; band <= y1 / 8 && y0 <= y1; ++band) {
+        uint32_t *rows = texture + band * 8 * width;
+        memcpy(tmp, rows, (size_t)width * 8u * 4u);
+        swizzle_8888(rows, tmp, width, 8);
+    }
+}
+
 #define SWIZZLED_TEXTURE_SLOTS 16
 static const void *g_swizzled_textures[SWIZZLED_TEXTURE_SLOTS];
 
