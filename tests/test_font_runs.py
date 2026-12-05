@@ -170,7 +170,9 @@ int main(int argc, char **argv)
 '''
 
 reference = (ROOT / 'tests' / 'font_runs_reference.inc').read_text()
-draw_rect = fn(graphics, 'draw_bound_rect_color')
+draw_rect = ('#define SPRITE_SLICE_TEXELS 32\n#define SPRITE_SLICE_MIN 64.0f\n' +
+             fn(graphics, 'sprite_strip_count') + fn(graphics, 'sprite_strip') +
+             fn(graphics, 'draw_bound_rect_color'))
 with tempfile.TemporaryDirectory() as d:
     c = Path(d) / 'font_runs.c'
     c.write_text(PRELUDE + draw_rect + current + reference + MAIN)
