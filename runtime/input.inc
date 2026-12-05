@@ -13,7 +13,9 @@ static uint32_t read_boot_hotkeys(void)
     uint32_t seen = 0;
     int i;
 
-    for (i = 0; i < 36; ++i) {
+    /* A quarter of a second: a button held while the game starts is seen
+     * on the first sample, and the screen is black until the title. */
+    for (i = 0; i < 15; ++i) {
         sceCtrlPeekBufferPositive(&pad, 1);
         seen |= pad.Buttons;
         sceDisplayWaitVblankStart();
