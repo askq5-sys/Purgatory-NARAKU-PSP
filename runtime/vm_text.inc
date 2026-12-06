@@ -485,6 +485,57 @@ static int vm_wait_choices(
     return g_choice_cursor;
 }
 
+/* The controls sign (Map002) showed a picture of the default buttons in
+ * the original. Buttons can now be changed, so the sign asks instead
+ * whether to open Options > Controls, in every language with the game's
+ * own font. The question stays in the message box while Yes / No is
+ * chosen; No (or Cancel) just closes it. */
+static void vm_ask_controls(const MapState *m, void *char_atlas,
+                            int tile_x, int tile_y, int direction_row)
+{
+    static const char *text[5][3] = {
+        {"Change the controls?", "Yes", "No"},
+        {"ボタン設定を変更しますか？", "はい", "いいえ"},
+        {"要变更控制设置吗？", "是", "否"},
+        {"要變更按鍵設定嗎？", "是", "否"},
+        {"Изменить управление?", "Да", "Нет"}
+    };
+    int lang = g_language >= 0 && g_language < 5 ? g_language : 0, answer;
+    g_runtime_message_background = 0;
+    g_runtime_message_position = 2;
+    g_runtime_message_transparent = 0;
+    g_runtime_speaker = NULL;
+    g_runtime_speaker_len = 0;
+    g_runtime_message = text[lang][0];
+    g_runtime_message_len = strlen(text[lang][0]);
+    g_runtime_message_active = 1;
+    rebuild_runtime_message_surface();
+    while (g_runtime_message_openness < 255) {
+        g_runtime_message_openness += 32;
+        if (g_runtime_message_openness > 255) g_runtime_message_openness = 255;
+        vm_render_frame(m, char_atlas, tile_x, tile_y, direction_row, 0, 0);
+    }
+    g_choice_background = 0;
+    g_choice_position = 2;
+    g_choice_labels[0] = text[lang][1]; g_choice_lengths[0] = strlen(text[lang][1]);
+    g_choice_labels[1] = text[lang][2]; g_choice_lengths[1] = strlen(text[lang][2]);
+    /* (Russian labels found in no lookup table stay as they are.) */
+    answer = vm_wait_choices(m, char_atlas, tile_x, tile_y, direction_row, 2, 0, 1);
+    while (g_runtime_message_openness > 0) {
+        g_runtime_message_openness -= 32;
+        if (g_runtime_message_openness < 0) g_runtime_message_openness = 0;
+        vm_render_frame(m, char_atlas, tile_x, tile_y, direction_row, 0, 0);
+    }
+    g_runtime_message_active = 0;
+    g_runtime_message = NULL;
+    g_runtime_message_len = 0;
+    g_runtime_message_surface_ready = 0;
+    if (answer == 0) {
+        ui_controls_scene();
+        save_config();
+    }
+}
+
 static int number_input_change_digit(int value,int digits,int cursor,int change)
 {
     int place=1,i,digit;

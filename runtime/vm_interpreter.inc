@@ -757,6 +757,14 @@ static int vm_execute_page(
             if(p[19]) { x=(x>=0 && x<MAX_VARIABLES)?g_variables[x]:0;
                          y=(y>=0 && y<MAX_VARIABLES)?g_variables[y]:0; }
             p+=21;
+            if (rid >= 9 && rid <= 12 && m && m->id == 2) {
+                /* The controls sign: its card (one picture per language)
+                 * becomes a question; the rest of the page only fades the
+                 * card in and out. (Map114 shows the card within a longer
+                 * sequence and keeps it.) */
+                vm_ask_controls(m, char_atlas, *tile_x, *tile_y, *direction_row);
+                goto vm_done;
+            }
             picture_show(id,rid,origin,x,y,zx,zy,alpha);
             slot=picture_slot(id);if(slot && slot->number) slot->blend=blend;
         } else if (op == VM_OP_MOVE_PICTURE_EX) {
@@ -776,6 +784,10 @@ static int vm_execute_page(
             id=read_u16_le(p); rid=read_u16_le(p+2);origin=p[4];
             x=(int32_t)read_u32_le(p+5);y=(int32_t)read_u32_le(p+9);
             zx=p[13];zy=p[14];alpha=p[15];p+=16;
+            if (rid >= 9 && rid <= 12 && m && m->id == 2) {
+                vm_ask_controls(m, char_atlas, *tile_x, *tile_y, *direction_row);
+                goto vm_done;
+            }
             picture_show(id,rid,origin,x,y,zx,zy,alpha);
         } else if (op == VM_OP_MOVE_PICTURE) {
             int id,x,y,zx,zy,alpha,duration,wait,i;

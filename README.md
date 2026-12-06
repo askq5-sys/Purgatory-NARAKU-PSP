@@ -84,6 +84,8 @@ or START; L or R for Dash only, since L and R turn the inventory pages);
 left and right step through the buttons as well. Movement there chooses
 the d-pad and the analog stick, the d-pad only or the stick only; the four
 directions that do not move can then be given to an action.
+The controls sign in the second room asks whether to open these settings
+instead of showing a picture of the default buttons.
 
 ## Installation and builds
 
