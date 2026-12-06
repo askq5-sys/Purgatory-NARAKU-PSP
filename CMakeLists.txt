@@ -47,6 +47,11 @@ if(NARAKU_PALETTE_FOG)
     target_compile_definitions(${PROJECT_NAME} PRIVATE NARAKU_PALETTE_FOG=1)
 endif()
 
+option(NARAKU_DEBUG_DEFAULT_ON "Debug mode (log, perf HUD, screenshots) on until Options turns it off" OFF)
+if(NARAKU_DEBUG_DEFAULT_ON)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE NARAKU_DEBUG_DEFAULT_ON=1)
+endif()
+
 if(NARAKU_HUD_HIDDEN)
     target_compile_definitions(${PROJECT_NAME} PRIVATE NARAKU_HUD_HIDDEN=1)
 endif()

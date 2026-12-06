@@ -163,7 +163,7 @@ static void perf_frame_done(int map_id)
         g_diag_open_lines = g_diag_failed_lines = 0;
         {
             static int every_other;
-            g_ge_probe_next = (every_other ^= 1);
+            g_ge_probe_next = (every_other ^= 1) && g_debug_tools;
         }
 #endif
         g_perf_frames = g_perf_work_sum = g_perf_work_max = 0;
@@ -176,7 +176,7 @@ static void perf_hud_draw(void)
 #ifdef NARAKU_HUD_HIDDEN
     return;   /* measured and logged, not drawn */
 #endif
-    if (g_perf_text_len <= 0) return;
+    if (!g_debug_tools || g_perf_text_len <= 0) return;
     draw_solid_rect(0.0f, 0.0f, (float)SCREEN_W, 44.0f, 0, 0, 0, 170);
     draw_utf8_wrapped(g_perf_text, (size_t)g_perf_text_len, 4.0f, 2.0f, (float)SCREEN_W - 4.0f, 1);
     if (g_perf_text2_len > 0)

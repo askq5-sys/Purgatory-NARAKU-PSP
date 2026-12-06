@@ -563,6 +563,7 @@ int main(int argc, char *argv[])
      * TRIANGLE "delete progress" shortcut is intentionally gone: the PC game
      * has no equivalent and 0.6.0 uses explicit save slots. */
     lang = load_saved_language();
+    diag_set_enabled(debug_mode_on(), 1);
     boot_diag("05 config loaded");
     if (lang < 0) {
         /* Fresh installs start in English.  Language selection is an Option,

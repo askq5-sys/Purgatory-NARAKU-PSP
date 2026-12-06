@@ -100,7 +100,7 @@ static void diag_shot_poll(void)
 {
     SceCtrlData pad;
     unsigned int now;
-    if (sceCtrlPeekBufferPositive(&pad, 1) <= 0) return;
+    if (!g_debug_tools || sceCtrlPeekBufferPositive(&pad, 1) <= 0) return;
     now = pad.Buttons & DIAG_SHOT_BUTTONS;
     if (now == DIAG_SHOT_BUTTONS && g_diag_shot_last_buttons != DIAG_SHOT_BUTTONS) diag_shot_save();
     g_diag_shot_last_buttons = now;

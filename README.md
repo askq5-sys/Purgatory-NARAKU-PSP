@@ -97,6 +97,12 @@ new value by how much it changed since the last frame
 (`runtime/overdrive.inc`, three GE passes per frame; still pixels are left
 exactly as drawn).
 
+Options > Debug mode turns on the perf HUD, the diagnostic log
+(`naraku_log.txt` in the game folder, the run before kept as
+`naraku_log_prev.txt`) and screenshots with L + R (`shot_NNN.bmp`). It is
+off in release builds and on in test builds (`tools/build_psp_test.sh`)
+until the option is changed.
+
 ## Installation and builds
 
 The repository holds the runtime source and build tools, not the game data.

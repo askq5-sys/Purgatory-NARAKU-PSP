@@ -41,10 +41,13 @@ mkdir -p "$ROOT_DIR/build"
 cd "$ROOT_DIR/build"
 # Compressed-asset support also reads plain files, so one EBOOT fits both layouts.
 # Options are passed every time so a value cached by an earlier build cannot
-# leak in: NARAKU_PERF_HUD=ON tools/build_deploy.sh builds the measuring EBOOT.
+# leak in. The log and perf HUD are built in, off until Options > Debug mode
+# (NARAKU_DEBUG_DEFAULT_ON=ON starts with them on).
 psp-cmake -DNARAKU_COMPRESSED_ASSETS=ON -DNARAKU_GAME_DIR=NARAKU \
-    -DNARAKU_PERF_HUD="${NARAKU_PERF_HUD:-OFF}" \
+    -DNARAKU_PERF_HUD="${NARAKU_PERF_HUD:-ON}" -DNARAKU_DIAG_LOG="${NARAKU_DIAG_LOG:-ON}" \
+    -DNARAKU_DEBUG_DEFAULT_ON="${NARAKU_DEBUG_DEFAULT_ON:-OFF}" -DNARAKU_HUD_HIDDEN=OFF \
     -DNARAKU_SWIZZLE_TEXTURES="${NARAKU_SWIZZLE_TEXTURES:-ON}" \
+    -DNARAKU_HALF_TILES="${NARAKU_HALF_TILES:-ON}" -DNARAKU_PALETTE_FOG="${NARAKU_PALETTE_FOG:-ON}" \
     -DNARAKU_BOOT_DIAGNOSTICS="${NARAKU_BOOT_DIAGNOSTICS:-OFF}" ..
 make -B -j"$(nproc)"
 test -s EBOOT.PBP

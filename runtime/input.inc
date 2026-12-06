@@ -149,6 +149,19 @@ static void buttons_from_config(const unsigned char *b)
         if (action_active(a) && button_holder(g_button_map[a], a) >= 0) { buttons_default(); return; }
 }
 
+/* Options > Debug mode: 0 the build's default (on in test builds), 1 off,
+ * 2 on. */
+static int g_debug_setting;
+#ifdef NARAKU_DEBUG_DEFAULT_ON
+#define DEBUG_MODE_DEFAULT 1
+#else
+#define DEBUG_MODE_DEFAULT 0
+#endif
+static int debug_mode_on(void)
+{
+    return g_debug_setting ? g_debug_setting == 2 : DEBUG_MODE_DEFAULT;
+}
+
 static void config_defaults(void)
 {
     g_language = 0;
@@ -160,6 +173,7 @@ static void config_defaults(void)
     g_config_valid = 0;
     g_move_mode = MOVE_BOTH;
     g_overdrive_level = 0;
+    g_debug_setting = 0;
     buttons_default();
 }
 
@@ -185,6 +199,7 @@ static int load_config(void)
         g_map5_key_migration_done = b[9] ? 1 : 0;
         if (n >= 14) g_move_mode = b[13] < MOVE_MODES ? (int)b[13] : MOVE_BOTH;
         if (n >= 15) g_overdrive_level = b[14] <= 3 ? (int)b[14] : 0;
+        if (n >= 16) g_debug_setting = b[15] <= 2 ? (int)b[15] : 0;
         if (n >= 10 + ACTION_COUNT) buttons_from_config(b + 10);
         g_config_valid = 1;
         return 1;
@@ -244,6 +259,7 @@ static void save_config(void)
         for (a = 0; a < ACTION_COUNT; ++a) b[10 + a] = (unsigned char)(g_button_map[a] + 1);
         b[13] = (unsigned char)g_move_mode;
         b[14] = (unsigned char)g_overdrive_level;
+        b[15] = (unsigned char)g_debug_setting;
     }
     f = fopen(CONFIG_PATH, "wb");
     if (!f) return;

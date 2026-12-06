@@ -29,11 +29,14 @@ esac
 BUILD_DIR="$ROOT_DIR/build_market"
 mkdir -p "$BUILD_DIR"
 cd "$BUILD_DIR"
-# Release builds never carry measuring or diagnostic options, whatever an
-# earlier build left in the CMake cache.
+# Release builds carry the diagnostic log and perf HUD switched off
+# (Options > Debug mode turns them on); every option is passed so nothing an
+# earlier build left in the CMake cache leaks in.
 psp-cmake -DNARAKU_COMPRESSED_ASSETS=ON -DNARAKU_GAME_DIR=NARAKU \
-    -DNARAKU_PERF_HUD=OFF -DNARAKU_BOOT_DIAGNOSTICS=OFF \
-    -DNARAKU_SWIZZLE_TEXTURES="${NARAKU_SWIZZLE_TEXTURES:-ON}" ..
+    -DNARAKU_PERF_HUD=ON -DNARAKU_DIAG_LOG=ON -DNARAKU_DEBUG_DEFAULT_ON=OFF -DNARAKU_HUD_HIDDEN=OFF \
+    -DNARAKU_BOOT_DIAGNOSTICS=OFF \
+    -DNARAKU_SWIZZLE_TEXTURES="${NARAKU_SWIZZLE_TEXTURES:-ON}" \
+    -DNARAKU_HALF_TILES="${NARAKU_HALF_TILES:-ON}" -DNARAKU_PALETTE_FOG="${NARAKU_PALETTE_FOG:-ON}" ..
 if ! grep -q 'NARAKU_GAME_DIR' CMakeFiles/naraku_psp.dir/flags.make; then
     echo "CMake did not embed the game folder name in the EBOOT. Update CMakeLists.txt before building." >&2
     exit 1

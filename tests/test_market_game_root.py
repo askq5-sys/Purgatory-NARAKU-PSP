@@ -21,13 +21,17 @@ class MarketGameRootTests(unittest.TestCase):
     def test_build_scripts_never_inherit_cached_options(self):
         market = (ROOT / "tools/build_market.sh").read_text()
         deploy = (ROOT / "tools/build_deploy.sh").read_text()
-        self.assertIn('-DNARAKU_PERF_HUD=OFF', market)
+        # The log and perf HUD are built in but start off (Options > Debug mode).
+        self.assertIn('-DNARAKU_DIAG_LOG=ON -DNARAKU_DEBUG_DEFAULT_ON=OFF -DNARAKU_HUD_HIDDEN=OFF', market)
         self.assertIn('-DNARAKU_BOOT_DIAGNOSTICS=OFF', market)
-        for option in ("PERF_HUD", "BOOT_DIAGNOSTICS"):
-            self.assertIn(f'-DNARAKU_{option}="${{NARAKU_{option}:-OFF}}"', deploy)
-        # Swizzled textures are the measured default on hardware, also passed every time.
+        self.assertIn('-DNARAKU_BOOT_DIAGNOSTICS="${NARAKU_BOOT_DIAGNOSTICS:-OFF}"', deploy)
+        self.assertIn('-DNARAKU_DEBUG_DEFAULT_ON="${NARAKU_DEBUG_DEFAULT_ON:-OFF}"', deploy)
+        # Swizzled textures, half-size tile atlases and the palette fog are the
+        # measured defaults on hardware, also passed every time.
         for script in (market, deploy):
             self.assertIn('-DNARAKU_SWIZZLE_TEXTURES="${NARAKU_SWIZZLE_TEXTURES:-ON}"', script)
+            self.assertIn('-DNARAKU_HALF_TILES="${NARAKU_HALF_TILES:-ON}"', script)
+            self.assertIn('-DNARAKU_PALETTE_FOG="${NARAKU_PALETTE_FOG:-ON}"', script)
 
 
 if __name__ == "__main__":

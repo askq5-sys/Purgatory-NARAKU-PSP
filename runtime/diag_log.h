@@ -30,6 +30,12 @@
 #define DIAG_LOG_PATH "ms0:/PSP/GAME/" NARAKU_GAME_DIR "/naraku_log.txt"
 #define DIAG_PREV_PATH "ms0:/PSP/GAME/" NARAKU_GAME_DIR "/naraku_log_prev.txt"
 
+/* Options > Debug mode turns the log, the perf HUD and screenshots on or
+ * off at run time (runtime/input.inc keeps the choice). Until the settings
+ * are read at startup lines are kept, then dropped if it is off; the log
+ * file is started only when it is on. */
+static volatile int g_debug_tools = 1, g_diag_decided, g_diag_rotated;
+
 static char g_diag_ring[DIAG_RING_BYTES];
 static unsigned int g_diag_head, g_diag_tail, g_diag_dropped;
 static SceUID g_diag_sema = -1, g_diag_main_thid;
@@ -43,7 +49,7 @@ static void diag_logf(const char *fmt, ...)
     unsigned long long ms;
     int n, head;
     va_list ap;
-    if (g_diag_sema < 0) return;
+    if (g_diag_sema < 0 || !g_debug_tools) return;
     ms = (sceKernelGetSystemTimeWide() - g_diag_t0) / 1000ull;
     n = snprintf(line, sizeof(line), "%6u.%03u %c ", (unsigned int)(ms / 1000), (unsigned int)(ms % 1000),
                  sceKernelGetThreadId() == g_diag_main_thid ? 'M' : 'a');
@@ -95,7 +101,7 @@ static int diag_writer_thread(SceSize args, void *argp)
     (void)args; (void)argp;
     for (;;) {
         sceKernelDelayThread(1000000);
-        diag_flush();
+        if (g_diag_decided && g_debug_tools) diag_flush();
     }
     return 0;
 }
@@ -106,8 +112,6 @@ static void diag_start(void)
     unsigned int fw = (unsigned int)sceKernelDevkitVersion();
     g_diag_t0 = sceKernelGetSystemTimeWide();
     g_diag_main_thid = sceKernelGetThreadId();
-    sceIoRemove(DIAG_PREV_PATH);
-    sceIoRename(DIAG_LOG_PATH, DIAG_PREV_PATH);
     g_diag_sema = sceKernelCreateSema("naraku_log", 0, 1, 1, NULL);
     if (g_diag_sema < 0) return;
     diag_logf("NARAKU PSP diagnostic log, build %s (%s %s)", NARAKU_BUILD_ID, __DATE__, __TIME__);
@@ -134,8 +138,33 @@ static void diag_start(void)
     else diag_logf("log writer thread failed: %x", (unsigned int)thid);
 }
 
+/* Debug mode on or off; at_boot is the choice read from the settings. The
+ * first time it is on, the last log is kept as naraku_log_prev.txt. */
+static void diag_set_enabled(int on, int at_boot)
+{
+    if (on && !g_diag_rotated) {
+        sceIoRemove(DIAG_PREV_PATH);
+        sceIoRename(DIAG_LOG_PATH, DIAG_PREV_PATH);
+        g_diag_rotated = 1;
+    }
+    if (!on && g_diag_sema >= 0) {
+        sceKernelWaitSema(g_diag_sema, 1, NULL);
+        if (at_boot) g_diag_tail = g_diag_head;    /* startup lines not wanted */
+        sceKernelSignalSema(g_diag_sema, 1);
+    }
+    g_debug_tools = on ? 1 : 0;
+    g_diag_decided = 1;
+    if (on && !at_boot) diag_logf("debug mode turned on, build %s", NARAKU_BUILD_ID);
+}
+
 #define DIAG_LOG(...) diag_logf(__VA_ARGS__)
 #else
+#ifdef NARAKU_PERF_HUD
+#define g_debug_tools 1
+#else
+#define g_debug_tools 0
+#endif
+#define diag_set_enabled(on, at_boot) ((void)0)
 #define DIAG_LOG(...) ((void)0)
 #endif
 
