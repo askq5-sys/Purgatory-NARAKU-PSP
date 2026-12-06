@@ -171,15 +171,6 @@ installed game folder:
 python3 tools/level_audio.py GAME_DIR/assets
 ```
 
-A PSP's speaker plays almost nothing below a few hundred hertz, and some
-tracks (the title theme, the music of the first rooms) have no sound above
-300 Hz, so even levelled they are silent without headphones.
-`tools/speaker_audio.py`, run by `build_deploy.sh` after the levelling,
-writes `NAME_spk.nau` for such a track: the track with its bass partials
-added again at 3 to 8 times their frequency, which the ear hears as the
-same notes. The EBOOT plays it when a track starts without headphones
-plugged in, and the original with headphones.
-
 Music streams from the memory stick in 32 KB pieces and plays in 186 ms
 buffers, so a moment when the stick is busy no longer leaves a gap, and a
 track whose file stops reading (open files fail after the PSP sleeps) is

@@ -28,7 +28,7 @@ endif()
 target_compile_definitions(${PROJECT_NAME} PRIVATE NARAKU_GAME_DIR=\"${NARAKU_GAME_DIR}\")
 
 target_link_libraries(${PROJECT_NAME}
-    pspdebug pspgu pspge pspdisplay pspctrl pspaudio psppower psphprm
+    pspdebug pspgu pspge pspdisplay pspctrl pspaudio psppower
 )
 
 if(NARAKU_SWIZZLE_TEXTURES)

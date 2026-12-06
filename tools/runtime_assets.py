@@ -56,8 +56,6 @@ def is_runtime_asset(name: str, pattern: re.Pattern, folder: Path | None = None)
     .nau (tools/pack_audio.py) instead."""
     if name.endswith('.z'):
         name = name[:-2]
-    if name.endswith('_spk.nau'):      # speaker version of a track (tools/speaker_audio.py)
-        name = name[:-8] + '.nau'
     if name.endswith('.nau'):
         return bool(pattern.match(name[:-4] + '.pcm'))
     if folder is not None and name.endswith('.pcm') and (folder / (name[:-4] + '.nau')).is_file():

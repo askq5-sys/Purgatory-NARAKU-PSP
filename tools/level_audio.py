@@ -20,7 +20,7 @@ rewrites that gain in the header; the samples stay as they are.
   BASS_ONLY_SHARE_DB below the whole) is aimed BASS_ONLY_DB higher: the ear
   is far less sensitive to low notes at a quiet volume than the K-weighting
   assumes, and such a track sounded like a tenth of the others even in
-  headphones. tools/speaker_audio.py gives it a version for the speaker.
+  headphones.
 
 The gain is computed from the samples alone, so running this again changes
 nothing. Usage: python3 tools/level_audio.py GAME/assets [--check]
@@ -56,8 +56,6 @@ BASS_ONLY_DB = 8.0
 
 
 def kind_of(name: str):
-    if name.endswith('_spk.nau'):
-        return None             # speaker versions keep their track's gain
     prefix = name.split('_', 1)[0]
     return prefix if prefix in LEVELS else None
 

@@ -49,7 +49,6 @@ static int bgm_thread(SceSize args, void *argp)
     int16_t *buffer;
     int seen_generation = -1;
     int fade_stopped = 0;
-    int speaker = 0;
 #ifdef NARAKU_DIAG_LOG
     int diag_first_reads = 0;
 #endif
@@ -78,12 +77,8 @@ static int bgm_thread(SceSize args, void *argp)
             seen_generation = g_bgm_generation;
             fade_stopped = 0;
             if (path[0]) {
-                /* The speaker version of a track, if it has one, plays
-                 * without headphones; checked again each time it loops. */
-                speaker = !sceHprmIsHeadphoneExist();
-                reader_open = pcm_reader_open_for(&reader, path, speaker);
+                reader_open = pcm_reader_open(&reader, path);
                 if (!reader_open) DIAG_LOG("music could not be opened: %s", path);
-                else DIAG_LOG("music for the %s: %s", speaker ? "speaker" : "headphones", reader.naud_path);
 #ifdef NARAKU_DIAG_LOG
                 diag_first_reads = reader_open ? 2 : 0;
 #endif
@@ -101,23 +96,7 @@ static int bgm_thread(SceSize args, void *argp)
             if (got < BGM_BYTES) {
                 if (pcm_reader_finished(&reader)) {
                     size_t more = 0;
-                    int now_speaker = !sceHprmIsHeadphoneExist();
-                    int again;
-                    if (now_speaker != speaker) {
-                        /* Headphones went in or out: start over with the
-                         * other version (the same file if there is one). */
-                        char path[192];
-                        strncpy(path, g_bgm_path, sizeof(path) - 1);
-                        path[sizeof(path) - 1] = '\0';
-                        pcm_reader_close(&reader);
-                        speaker = now_speaker;
-                        again = path[0] && seen_generation == g_bgm_generation &&
-                                pcm_reader_open_for(&reader, path, speaker);
-                        reader_open = again;
-                        if (again) DIAG_LOG("music for the %s: %s", speaker ? "speaker" : "headphones", reader.naud_path);
-                    } else {
-                        again = pcm_reader_rewind(&reader);
-                    }
+                    int again = pcm_reader_rewind(&reader);
                     if (again)
                         more = pcm_reader_read(&reader, (uint8_t *)buffer + got, BGM_BYTES - got);
 #ifdef NARAKU_DIAG_LOG

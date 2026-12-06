@@ -26,14 +26,12 @@ Scripts that read the PC game take its folder (the one with `data/`, or
 | `restore_sprite_refs.py` | Give installed event scripts compiled without sprite references (Map055) one sprite per page again, from the PC data |
 | `build_asset_pack.py` | Write `assets/assets.pak`, every asset the EBOOT loads in one file (one open instead of one per file) |
 | `level_audio.py` | Even out the loudness of music and sound effects through each NAUD file's gain (the samples are not touched) |
-| `speaker_audio.py` | Write `NAME_spk.nau`, a version for the PSP speaker of each track that is all bass (its bass repeated at its overtones) |
 | `runtime_assets.py` | List or move asset files the EBOOT never loads |
 | `prepare_test_data.py` | Write the converter manifests the full test run reads |
 
 `build_deploy.sh` runs the first three when it finds the PC game data, and
-`pack_audio.py`, `level_audio.py` and `speaker_audio.py` every time
-(converted sounds are skipped, levels already set are left as they are, and
-speaker versions are made again only when their track changed).
+`pack_audio.py` and `level_audio.py` every time (converted sounds are
+skipped, and levels already set are left as they are).
 
 ## Converting the PC game
 
