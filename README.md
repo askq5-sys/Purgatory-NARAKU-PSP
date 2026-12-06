@@ -2,7 +2,7 @@
 
 An unofficial PSP homebrew port of Purgatory -NARAKU-.
 
-## Current version: 1.7.14
+## Current version: 1.7.15
 
 The port implements Enri's and Will's stories, the ending routes,
 secret-route events, and bonus areas. The developer has completed
@@ -24,6 +24,22 @@ as a guarantee that every branch is free of bugs.
 - Save-file deletion with confirmation in all five languages.
 - Settings values aligned to a shared right edge.
 - Compressed market build for smaller texture and audio assets.
+
+## Changes in 1.7.15
+
+- Smooth on a real PSP-1000: maps run at 60 FPS, loading is several times
+  faster (all assets in one archive), and the game keeps working after the
+  PSP sleeps.
+- Even loudness for music and sounds; no crackling sound effects and no
+  stutter of menu sounds.
+- Options > Controls: choose the buttons for every action, the analog
+  stick, Always Dash; the controls sign opens it.
+- New options: LCD overdrive against the PSP-1000 screen's ghosting and
+  Debug mode (log, perf HUD, screenshots).
+- Save and load lists drawn like the original; the opening cards and the
+  worm's game-over picture fill the 16:9 screen.
+- Russian: digits and punctuation on the line, item names in lower case
+  inside sentences.
 
 ## Changes in 1.7.14
 
