@@ -29,15 +29,17 @@ with tempfile.TemporaryDirectory() as td:
     m86, w86 = W.read_p44(d / 'pic_086.p44')
     assert m87 == m86 == b'NP50'
     assert w87.shape == w86.shape == (312, 480, 3)
-    assert (w87[:, 36:444] == base).all() and (w86[:, 36:444] == twin).all()
-    assert (w87[:, :36] == w86[:, :36]).all() and (w87[:, 444:] == w86[:, 444:]).all()
+    k0, k1 = 36 + W.EDGE_FREE, 444 - W.EDGE_FREE          # kept untouched
+    assert (w87[:, k0:k1] == base[:, W.EDGE_FREE:408 - W.EDGE_FREE]).all()
+    assert (w86[:, k0:k1] == twin[:, W.EDGE_FREE:408 - W.EDGE_FREE]).all()
+    assert (w87[:, :k0] == w86[:, :k0]).all() and (w87[:, k1:] == w86[:, k1:]).all()
     # The new sides continue the picture: no hard step at the old edges.
-    for inside, outside in ((36, 35), (443, 444)):
+    for inside, outside in ((k0, k0 - 1), (k1 - 1, k1)):
         step = np.abs(w87[:, inside].astype(int) - w87[:, outside].astype(int)).mean()
         typical = np.abs(np.diff(base.astype(int), axis=1)).mean()
         assert step < typical * 1.5, (step, typical)
     before = (d / 'pic_087.p44').read_bytes()
     assert W.widen(d, report=lambda *_: None) == 0
     assert (d / 'pic_087.p44').read_bytes() == before
-print('PASS: opening cards widened to 480x312 around the untouched original, '
+print('PASS: opening cards widened to 480x312 around the original (all but its outer 6 columns untouched), '
       'shared backgrounds get the same sides, a second run changes nothing')

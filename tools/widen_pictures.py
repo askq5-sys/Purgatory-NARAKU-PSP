@@ -6,10 +6,12 @@ The cards shown when a new game starts (the content warning, pictures 84,
 game's 816x624 screen; on the PSP (408x312, cropped to 480x272) they left
 black bars at the sides. This fills a 36-pixel strip on each side so the
 pictures are 480x312, by image quilting: overlapping 24-pixel patches of
-the same picture (away from the text) are laid out from the edge outwards,
-each chosen to match what is already there and joined along the cheapest
-seam; the step in light and colour left at the old edge is then evened
-out row by row, fading away from the edge.
+the same picture (away from the text) are laid out row by row from the
+edge outwards, each row shifted by a random amount so the joins do not
+line up, each patch chosen to match what is already there and joined along
+the cheapest seam, which may cross the picture's outermost 6 columns so the
+old edge is no straight line; the step in light and colour left there is
+then evened out row by row, fading away from the edge.
 Pictures with the same background (the Chinese warnings and the Japanese
 author card) take the sides of their English card, so every language looks
 the same. The EBOOT draws a 480x312 picture 36 pixels further left
@@ -30,6 +32,7 @@ import numpy as np
 SIDE = 36
 SRC_W, SRC_H, WIDE_W = 408, 312, 480
 PATCH, OVERLAP = 24, 8
+EDGE_FREE = 6       # original columns at each edge the joins may cross
 # picture -> (text box to keep out of the patches, pictures sharing its background)
 GROUPS = {
     84: ((30, 105, 380, 185), (88, 89)),
@@ -79,7 +82,10 @@ def quilt_sides(src: np.ndarray, exclude, seed: int = 7) -> np.ndarray:
     known = np.zeros((h, W), bool)
     out[:, SIDE:SIDE + w] = a
     known[:, SIDE:SIDE + w] = True
-    fixed = known.copy()          # the original picture is never changed
+    # The original is kept except its outermost EDGE_FREE columns, where
+    # the joins may wander so the old edge is no straight line.
+    fixed = np.zeros((h, W), bool)
+    fixed[:, SIDE + EDGE_FREE:SIDE + w - EDGE_FREE] = True
     x0, y0, x1, y1 = exclude
     cands = [(y, x) for y in range(0, h - PATCH, 3) for x in range(0, w - PATCH, 3)
              if not (x < x1 and x + PATCH > x0 and y < y1 and y + PATCH > y0)]
@@ -119,32 +125,48 @@ def quilt_sides(src: np.ndarray, exclude, seed: int = 7) -> np.ndarray:
         tgt[new] = p[new]
         known[ty:ty + PATCH, tx:tx + PATCH] = True
 
-    for tx in range(SIDE - step, -step, -step):
-        for ty in range(0, h, step):
-            place(min(ty, h - PATCH), max(tx, 0))
-    for tx in range(SIDE + w - OVERLAP, W, step):
-        for ty in range(0, h, step):
-            place(min(ty, h - PATCH), min(tx, W - PATCH))
+    # Row by row from the top, each row from the picture outwards, every
+    # row shifted by a random amount (like bricks) so the joins between
+    # patches do not line up into vertical lines.
+    for ty in range(0, h, step):
+        ty = min(ty, h - PATCH)
+        r = int(rng.integers(0, EDGE_FREE + 1))
+        tx = SIDE - step + r
+        while True:
+            place(ty, max(tx, 0))
+            if tx <= 0:
+                break
+            tx -= step
+    for ty in range(0, h, step):
+        ty = min(ty, h - PATCH)
+        r = int(rng.integers(0, EDGE_FREE + 1))
+        tx = SIDE + w - OVERLAP - r
+        while True:
+            place(ty, min(tx, W - PATCH))
+            if tx + PATCH >= W:
+                break
+            tx += step
     return _smooth_seams(out, a)
 
 
 def _smooth_seams(o: np.ndarray, src: np.ndarray, sigma: float = 4.0, reach: float = 12.0) -> np.ndarray:
-    """Make each new side meet the picture without a step: the difference
-    between the picture's edge (three columns averaged) and the side next
-    to it, lightly smoothed down the column, is added to the side and fades
-    out away from the edge. The picture itself is not changed."""
+    """Make each new side meet the kept picture without a step: the
+    difference between the kept edge (three columns averaged) and the column
+    next to it, lightly smoothed down the column, is added outside and fades
+    out away from the edge. The kept part is not changed."""
     h, W, _ = o.shape
     w = src.shape[1]
     ys = np.arange(h)
     k = np.exp(-0.5 * ((ys[:, None] - ys[None, :]) / sigma) ** 2)
     k /= k.sum(1, keepdims=True)
     s = src.astype(float)
-    for edge, first, xs in ((s[:, :3].mean(1), o[:, SIDE - 1], range(SIDE - 1, -1, -1)),
-                            (s[:, -3:].mean(1), o[:, SIDE + w], range(SIDE + w, W))):
+    lo, hi = SIDE + EDGE_FREE, SIDE + w - EDGE_FREE      # the kept part
+    for edge, first, xs in ((s[:, EDGE_FREE:EDGE_FREE + 3].mean(1), o[:, lo - 1], range(lo - 1, -1, -1)),
+                            (s[:, w - EDGE_FREE - 3:w - EDGE_FREE].mean(1), o[:, hi], range(hi, W))):
         step = k @ (edge - first)
         for i, x in enumerate(xs):
             o[:, x] += step * np.exp(-i / reach)
-    o[:, SIDE:SIDE + w] = s
+    o[:, lo:hi] = s[:, EDGE_FREE:w - EDGE_FREE]
     return np.clip(np.rint(o), 0, 255).astype(np.uint8)
 
 
@@ -173,7 +195,7 @@ def widen(assets: Path, report=print) -> int:
             if orgb.shape != (SRC_H, SRC_W, 3):
                 continue
             out = sides.copy()
-            out[:, SIDE:SIDE + SRC_W] = orgb
+            out[:, SIDE + EDGE_FREE:SIDE + SRC_W - EDGE_FREE] = orgb[:, EDGE_FREE:SRC_W - EDGE_FREE]
             write_p44(opath, omagic, out)
             done += 1
     report(f'widened pictures: {done}')
