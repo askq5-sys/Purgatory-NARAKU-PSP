@@ -249,15 +249,20 @@ static void ui_confirm_delete_saves(void)
  * used (the font holds the glyphs of the game's own text). */
 static const char *controls_label(int id)
 {
-    static const char *text[5][5] = {
-        {"Controls", "Confirm", "Cancel / Menu", "Dash", "Reset to defaults"},
-        {"ボタン設定", "決定", "キャンセル・メニュー", "ダッシュ", "初期設定に戻す"},
-        {"控制设置", "确定", "取消/菜单", "奔跑", "恢复默认"},
-        {"按鍵設定", "確定", "取消/選單", "奔跑", "恢復預設"},
-        {"Управление", "Подтвердить", "Отмена / Меню", "Бег", "Сбросить"}
+    static const char *text[5][9] = {
+        {"Controls", "Confirm", "Cancel / Menu", "Dash", "Reset to defaults",
+         "Movement", "D-pad + stick", "D-pad", "Stick"},
+        {"ボタン設定", "決定", "キャンセル・メニュー", "ダッシュ", "初期設定に戻す",
+         "移動", "十字キー + スティック", "十字キー", "スティック"},
+        {"控制设置", "确定", "取消/菜单", "奔跑", "恢复默认",
+         "移动", "十字 + 摇杆", "十字", "摇杆"},
+        {"按鍵設定", "確定", "取消/選單", "奔跑", "恢復預設",
+         "移動", "十字鍵 + 搖桿", "十字鍵", "搖桿"},
+        {"Управление", "Подтвердить", "Отмена / Меню", "Бег", "Сбросить",
+         "Движение", "Крестовина + стик", "Крестовина", "Стик"}
     };
     int lang = g_language >= 0 && g_language < 5 ? g_language : 0;
-    return text[lang][id >= 0 && id < 5 ? id : 0];
+    return text[lang][id >= 0 && id < 9 ? id : 0];
 }
 
 static void ui_line(float x0, float y0, float x1, float y1, uint32_t color)
@@ -318,6 +323,33 @@ static void ui_draw_button(int button, float y, int alpha)
         }
         break;
     }
+    case BUTTON_STICK_UP: case BUTTON_STICK_RIGHT: case BUTTON_STICK_DOWN: case BUTTON_STICK_LEFT: {
+        /* The stick: a ring with the knob pushed toward the direction. */
+        static const float ox[4] = {0, 1, 0, -1}, oy[4] = {-1, 0, 1, 0};
+        int d = button - BUTTON_STICK_UP;
+        uint32_t c = GU_RGBA(230, 230, 235, alpha);
+        for (i = 0; i < 24; ++i) {
+            float a0 = i * 6.2831853f / 24, a1 = (i + 1) * 6.2831853f / 24;
+            ui_line(cx + r * cosf(a0), cy + r * sinf(a0), cx + r * cosf(a1), cy + r * sinf(a1), c);
+        }
+        draw_solid_rect(cx + ox[d] * 4.0f - 2.0f, cy + oy[d] * 4.0f - 2.0f, 5.0f, 5.0f, 230, 230, 235, alpha);
+        break;
+    }
+    case BUTTON_DPAD_UP: case BUTTON_DPAD_RIGHT: case BUTTON_DPAD_DOWN: case BUTTON_DPAD_LEFT: {
+        /* The d-pad: a cross outline with the pressed arm filled. */
+        static const float ox[4] = {0, 1, 0, -1}, oy[4] = {-1, 0, 1, 0};
+        int d = button - BUTTON_DPAD_UP;
+        uint32_t c = GU_RGBA(230, 230, 235, alpha);
+        const float a = 2.5f, b = r;
+        ui_line(cx - a, cy - b, cx + a, cy - b, c); ui_line(cx + a, cy - b, cx + a, cy - a, c);
+        ui_line(cx + a, cy - a, cx + b, cy - a, c); ui_line(cx + b, cy - a, cx + b, cy + a, c);
+        ui_line(cx + b, cy + a, cx + a, cy + a, c); ui_line(cx + a, cy + a, cx + a, cy + b, c);
+        ui_line(cx + a, cy + b, cx - a, cy + b, c); ui_line(cx - a, cy + b, cx - a, cy + a, c);
+        ui_line(cx - a, cy + a, cx - b, cy + a, c); ui_line(cx - b, cy + a, cx - b, cy - a, c);
+        ui_line(cx - b, cy - a, cx - a, cy - a, c); ui_line(cx - a, cy - a, cx - a, cy - b, c);
+        draw_solid_rect(cx + ox[d] * 4.5f - 2.0f, cy + oy[d] * 4.5f - 2.0f, 5.0f, 5.0f, 230, 230, 235, alpha);
+        break;
+    }
     default: {
         static const char *names[BUTTON_COUNT] = {"", "", "", "", "L", "R", "SELECT", "START"};
         const char *name = names[button >= 0 && button < BUTTON_COUNT ? button : 0];
@@ -336,12 +368,12 @@ static void ui_draw_button(int button, float y, int alpha)
 }
 
 /* While a new button is awaited the old one blinks like a lamp on a relay
- * with a large capacitor across it: it lights up quickly, then fades out
- * slowly, about once a second. */
+ * with a large capacitor across it: it glows up and fades out just as
+ * smoothly, about once a second. */
 static int ui_await_blink_alpha(unsigned int frame)
 {
     unsigned int t = frame % 60u;
-    float level = t < 30u ? 1.0f - expf(-(float)t / 3.0f)
+    float level = t < 30u ? 1.0f - expf(-(float)t / 7.0f)
                           : expf(-(float)(t - 30u) / 7.0f);
     return 30 + (int)(225.0f * level);
 }
@@ -352,7 +384,7 @@ static void ui_controls_scene(void)
     uint32_t prev;
     int cursor = 0, running = 1, awaiting = -1;
     unsigned int frame = 0, await_start = 0;
-    const int rows = 5;          /* three actions, reset, back */
+    const int rows = 6;          /* movement, three actions, reset, back */
 
     sceCtrlPeekBufferPositive(&pad, 1);
     prev = pad.Buttons;
@@ -367,14 +399,19 @@ static void ui_controls_scene(void)
         }
         for (i = 0; i < rows; ++i) {
             float y = 56.0f + i * 27.0f;
+            int act = i - 1;
             if (i == cursor)
                 draw_solid_rect(29, y - 3, 422, 29, 58, 68, 94, 210);
-            if (i < ACTION_COUNT) {
-                const char *label = controls_label(1 + i);
+            if (i == 0) {
+                const char *label = controls_label(5), *value = controls_label(6 + g_move_mode);
+                draw_utf8_wrapped(label, strlen(label), 38, y, 200, 1);
+                ui_draw_settings_value(value, strlen(value), y);
+            } else if (act < ACTION_COUNT) {
+                const char *label = controls_label(1 + act);
                 draw_utf8_wrapped(label, strlen(label), 38, y, 380, 1);
-                ui_draw_button(g_button_map[i], y,
-                               awaiting == i ? ui_await_blink_alpha(frame - await_start) : 255);
-            } else if (i == ACTION_COUNT) {
+                ui_draw_button(g_button_map[act], y,
+                               awaiting == act ? ui_await_blink_alpha(frame - await_start) : 255);
+            } else if (act == ACTION_COUNT) {
                 const char *label = controls_label(4);
                 draw_utf8_wrapped(label, strlen(label), 38, y, 444, 1);
             } else {
@@ -392,9 +429,9 @@ static void ui_controls_scene(void)
             int step = 0;
             if (awaiting >= 0) {
                 /* The next button pressed is the new one; a button this
-                 * action cannot use is refused, the d-pad leaves it as it
-                 * was. */
-                if (pressed & (PSP_CTRL_UP | PSP_CTRL_DOWN | PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
+                 * action cannot use is refused, a direction that moves
+                 * leaves it as it was. */
+                if (pressed & PAD_DIRS) {
                     awaiting = -1;
                     play_se_async(SE_UI_CANCEL_PATH);
                 } else if (pressed) {
@@ -417,15 +454,19 @@ static void ui_controls_scene(void)
             if (pressed & PSP_CTRL_LEFT) step = -1;
             if (pressed & PSP_CTRL_RIGHT) step = 1;
             if (pressed & ok) {
-                if (cursor < ACTION_COUNT) { awaiting = cursor; await_start = frame; play_se_async(SE_UI_OK_PATH); }
-                else if (cursor == ACTION_COUNT) { buttons_default(); play_se_async(SE_UI_OK_PATH); }
+                if (cursor == 0) step = 1;
+                else if (cursor - 1 < ACTION_COUNT) { awaiting = cursor - 1; await_start = frame; play_se_async(SE_UI_OK_PATH); }
+                else if (cursor - 1 == ACTION_COUNT) { move_mode_set(MOVE_BOTH); buttons_default(); play_se_async(SE_UI_OK_PATH); }
                 else { running = 0; play_se_async(SE_UI_CANCEL_PATH); }
             } else if (pressed & cancel) {
                 running = 0;
                 play_se_async(SE_UI_CANCEL_PATH);
             }
-            if (step && cursor < ACTION_COUNT) {
-                button_assign(cursor, button_cycle(cursor, step));
+            if (step && cursor == 0) {
+                move_mode_set((g_move_mode + (step > 0 ? 1 : MOVE_MODES - 1)) % MOVE_MODES);
+                play_se_async(SE_UI_CURSOR_PATH);
+            } else if (step && cursor - 1 < ACTION_COUNT) {
+                button_assign(cursor - 1, button_cycle(cursor - 1, step));
                 play_se_async(SE_UI_CURSOR_PATH);
             }
         }

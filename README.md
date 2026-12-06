@@ -73,7 +73,7 @@ Its wording and layout have not undergone a complete Russian playthrough.
 
 | Button | Action |
 | --- | --- |
-| D-pad | Move |
+| D-pad, analog stick | Move |
 | X | Confirm / interact / examine |
 | O | Open menu / cancel |
 | R | Dash |
@@ -81,7 +81,9 @@ Its wording and layout have not undergone a complete Russian playthrough.
 These are the defaults. In Options > Controls, Confirm on an action makes
 its button blink until the new button is pressed (any face button, SELECT
 or START; L or R for Dash only, since L and R turn the inventory pages);
-left and right step through the buttons as well.
+left and right step through the buttons as well. Movement there chooses
+the d-pad and the analog stick, the d-pad only or the stick only; the four
+directions that do not move can then be given to an action.
 
 ## Installation and builds
 

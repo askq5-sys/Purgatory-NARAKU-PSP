@@ -25,13 +25,20 @@ static uint32_t read_boot_hotkeys(void)
 
 /* Button settings (Options > Controls). Each action has one button, an
  * index into g_button_bits; the defaults are the original layout. Confirm
- * and Cancel / Menu cannot use L or R, which turn inventory pages. */
+ * and Cancel / Menu cannot use L or R, which turn inventory pages. The
+ * four directions of the stick (or of the d-pad) are buttons too when the
+ * movement setting leaves them free (runtime/pad_input.h). */
 enum { ACTION_CONFIRM, ACTION_CANCEL, ACTION_DASH, ACTION_COUNT };
 enum { BUTTON_CROSS, BUTTON_CIRCLE, BUTTON_TRIANGLE, BUTTON_SQUARE,
-       BUTTON_L, BUTTON_R, BUTTON_SELECT, BUTTON_START, BUTTON_COUNT };
+       BUTTON_L, BUTTON_R, BUTTON_SELECT, BUTTON_START,
+       BUTTON_STICK_UP, BUTTON_STICK_RIGHT, BUTTON_STICK_DOWN, BUTTON_STICK_LEFT,
+       BUTTON_DPAD_UP, BUTTON_DPAD_RIGHT, BUTTON_DPAD_DOWN, BUTTON_DPAD_LEFT,
+       BUTTON_COUNT };
 static const uint32_t g_button_bits[BUTTON_COUNT] = {
     PSP_CTRL_CROSS, PSP_CTRL_CIRCLE, PSP_CTRL_TRIANGLE, PSP_CTRL_SQUARE,
-    PSP_CTRL_LTRIGGER, PSP_CTRL_RTRIGGER, PSP_CTRL_SELECT, PSP_CTRL_START
+    PSP_CTRL_LTRIGGER, PSP_CTRL_RTRIGGER, PSP_CTRL_SELECT, PSP_CTRL_START,
+    PAD_STICK_UP, PAD_STICK_RIGHT, PAD_STICK_DOWN, PAD_STICK_LEFT,
+    PAD_DPAD_UP, PAD_DPAD_RIGHT, PAD_DPAD_DOWN, PAD_DPAD_LEFT
 };
 static const unsigned char g_button_defaults[ACTION_COUNT] = { BUTTON_CROSS, BUTTON_CIRCLE, BUTTON_R };
 static unsigned char g_button_map[ACTION_COUNT] = { BUTTON_CROSS, BUTTON_CIRCLE, BUTTON_R };
@@ -40,6 +47,8 @@ static int button_allowed(int action, int button)
 {
     if (button < 0 || button >= BUTTON_COUNT) return 0;
     if (action != ACTION_DASH && (button == BUTTON_L || button == BUTTON_R)) return 0;
+    if (button >= BUTTON_STICK_UP && button <= BUTTON_STICK_LEFT) return g_move_mode == MOVE_DPAD;
+    if (button >= BUTTON_DPAD_UP && button <= BUTTON_DPAD_LEFT) return g_move_mode == MOVE_STICK;
     return 1;
 }
 
@@ -84,6 +93,17 @@ static void buttons_default(void)
     memcpy(g_button_map, g_button_defaults, sizeof(g_button_map));
 }
 
+/* A new movement setting: an action on a direction that now moves goes
+ * back to its default button. */
+static void move_mode_set(int mode)
+{
+    int a;
+    if (mode < 0 || mode >= MOVE_MODES) mode = MOVE_BOTH;
+    g_move_mode = mode;
+    for (a = 0; a < ACTION_COUNT; ++a)
+        if (!button_allowed(a, g_button_map[a])) button_assign(a, g_button_defaults[a]);
+}
+
 /* Stored as button + 1 (0, as in older settings files, is the default). */
 static void buttons_from_config(const unsigned char *b)
 {
@@ -107,6 +127,7 @@ static void config_defaults(void)
     g_window_opacity = 195;
     g_map5_key_migration_done = 1;
     g_config_valid = 0;
+    g_move_mode = MOVE_BOTH;
     buttons_default();
 }
 
@@ -130,6 +151,7 @@ static int load_config(void)
         g_se_volume = b[7] <= 100 ? (int)b[7] : 75;
         g_window_opacity = b[8] >= 64 ? (int)b[8] : 195;
         g_map5_key_migration_done = b[9] ? 1 : 0;
+        if (n >= 14) g_move_mode = b[13] < MOVE_MODES ? (int)b[13] : MOVE_BOTH;
         if (n >= 10 + ACTION_COUNT) buttons_from_config(b + 10);
         g_config_valid = 1;
         return 1;
@@ -187,6 +209,7 @@ static void save_config(void)
     {
         int a;
         for (a = 0; a < ACTION_COUNT; ++a) b[10 + a] = (unsigned char)(g_button_map[a] + 1);
+        b[13] = (unsigned char)g_move_mode;
     }
     f = fopen(CONFIG_PATH, "wb");
     if (!f) return;

@@ -15,6 +15,7 @@
 #include <string.h>
 #include <malloc.h>
 #include "runtime/perf_probe.h"
+#include "runtime/pad_input.h"
 #include "runtime/asset_pack.h"
 /* Assets come from assets/assets.pak when there is one (one open for the
  * whole folder); anything it does not hold is opened from the folder. */
