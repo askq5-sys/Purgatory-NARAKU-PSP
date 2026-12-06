@@ -57,6 +57,7 @@ static void *save_preview_texture(int actor){(void)actor;return NULL;}
 static int load_from_slot(int slot,ProgressState*p){return 0;}
 static uint32_t ui_ok_mask(void){return 1;}
 static uint32_t ui_cancel_mask(void){return 2;}
+static uint32_t ui_page_mask(uint32_t m){return m & ~3u;}
 static void sceCtrlPeekBufferPositive(SceCtrlData*p,int n){p->Buttons=reads==0?1:reads==1?0:cancel?2:1;++reads;}
 static int save_to_slot(int slot,int map,int x,int y,int dir){assert(frames==2&&slot==1&&map==57&&x==9&&y==5&&dir==2);++saved;return 1;}
 '''

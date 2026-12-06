@@ -190,7 +190,7 @@ static void ui_inventory_scene(void)
                 play_se_async(SE_UI_CANCEL_PATH);
             } else if (!in_list) {
                 if (pressed & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT |
-                               PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) {
+                               ui_page_mask(PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER))) {
                     category ^= 1; cursor = scroll = 0;
                 }
                 if ((pressed & ui_ok_mask()) && count > 0) {

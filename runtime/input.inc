@@ -24,10 +24,13 @@ static uint32_t read_boot_hotkeys(void)
 }
 
 /* Button settings (Options > Controls). Each action has one button, an
- * index into g_button_bits; the defaults are the original layout. Confirm
- * and Cancel / Menu cannot use L or R, which turn inventory pages. The
- * four directions of the stick (or of the d-pad) are buttons too when the
- * movement setting leaves them free (runtime/pad_input.h). */
+ * index into g_button_bits; the defaults are the original layout. The four
+ * directions of the stick (or of the d-pad) are buttons too when the
+ * movement setting leaves them free (runtime/pad_input.h). With Always
+ * Dash on, Dash has no button: its button is free for the other actions
+ * (Dash keeps it in mind and takes it, or a free one, back later). L and R
+ * also turn pages in the inventory and the save list unless an action
+ * uses them (ui_page_mask). */
 enum { ACTION_CONFIRM, ACTION_CANCEL, ACTION_DASH, ACTION_COUNT };
 enum { BUTTON_CROSS, BUTTON_CIRCLE, BUTTON_TRIANGLE, BUTTON_SQUARE,
        BUTTON_L, BUTTON_R, BUTTON_SELECT, BUTTON_START,
@@ -43,38 +46,54 @@ static const uint32_t g_button_bits[BUTTON_COUNT] = {
 static const unsigned char g_button_defaults[ACTION_COUNT] = { BUTTON_CROSS, BUTTON_CIRCLE, BUTTON_R };
 static unsigned char g_button_map[ACTION_COUNT] = { BUTTON_CROSS, BUTTON_CIRCLE, BUTTON_R };
 
+static int action_active(int action)
+{
+    return !(action == ACTION_DASH && g_always_dash);
+}
+
 static int button_allowed(int action, int button)
 {
+    (void)action;
     if (button < 0 || button >= BUTTON_COUNT) return 0;
-    if (action != ACTION_DASH && (button == BUTTON_L || button == BUTTON_R)) return 0;
     if (button >= BUTTON_STICK_UP && button <= BUTTON_STICK_LEFT) return g_move_mode == MOVE_DPAD;
     if (button >= BUTTON_DPAD_UP && button <= BUTTON_DPAD_LEFT) return g_move_mode == MOVE_STICK;
     return 1;
 }
 
-/* Give action the button; an action that had it takes the old button of
- * this one, or the first free button it may use. */
+/* An active action other than except that has button, or -1. */
+static int button_holder(int button, int except)
+{
+    int a;
+    for (a = 0; a < ACTION_COUNT; ++a)
+        if (a != except && action_active(a) && g_button_map[a] == button) return a;
+    return -1;
+}
+
+/* The first button action may use that no other active action has, not
+ * counting skip; its default when it is free. */
+static int button_free_for(int action, int skip)
+{
+    int b = g_button_defaults[action];
+    if (button_allowed(action, b) && b != skip && button_holder(b, action) < 0) return b;
+    for (b = 0; b < BUTTON_COUNT; ++b)
+        if (button_allowed(action, b) && b != skip && button_holder(b, action) < 0) return b;
+    return g_button_defaults[action];
+}
+
+/* Give action the button; an active action that had it takes the old
+ * button of this one, or the first free button it may use. */
 static void button_assign(int action, int button)
 {
     int other, old = g_button_map[action];
     if (!button_allowed(action, button)) return;
-    for (other = 0; other < ACTION_COUNT; ++other) {
-        if (other == action || g_button_map[other] != button) continue;
-        if (button_allowed(other, old)) {
-            g_button_map[other] = (unsigned char)old;
-        } else {
-            int b, a, used;
-            for (b = 0; b < BUTTON_COUNT; ++b) {
-                if (!button_allowed(other, b) || b == button) continue;
-                for (used = 0, a = 0; a < ACTION_COUNT; ++a)
-                    if (a != other && a != action && g_button_map[a] == b) used = 1;
-                if (!used) break;
-            }
-            if (b >= BUTTON_COUNT) b = g_button_defaults[other];
-            g_button_map[other] = (unsigned char)b;
-        }
-    }
+    other = button_holder(button, action);
     g_button_map[action] = (unsigned char)button;
+    if (other >= 0) {
+        if (button_allowed(other, old) && old != button && button_holder(old, other) < 0)
+            g_button_map[other] = (unsigned char)old;
+        else
+            g_button_map[other] = (unsigned char)button_free_for(other, button);
+    }
 }
 
 /* Next allowed button for action in direction step (+1 or -1). */
@@ -93,29 +112,41 @@ static void buttons_default(void)
     memcpy(g_button_map, g_button_defaults, sizeof(g_button_map));
 }
 
+/* Always Dash switched: when Dash gets a button again and another action
+ * took its old one meanwhile, it takes its default or a free button. */
+static void always_dash_set(int on)
+{
+    g_always_dash = on ? 1 : 0;
+    if (!g_always_dash &&
+        (!button_allowed(ACTION_DASH, g_button_map[ACTION_DASH]) ||
+         button_holder(g_button_map[ACTION_DASH], ACTION_DASH) >= 0))
+        g_button_map[ACTION_DASH] = (unsigned char)button_free_for(ACTION_DASH, -1);
+}
+
 /* A new movement setting: an action on a direction that now moves goes
- * back to its default button. */
+ * back to its default button (or a free one). */
 static void move_mode_set(int mode)
 {
     int a;
     if (mode < 0 || mode >= MOVE_MODES) mode = MOVE_BOTH;
     g_move_mode = mode;
-    for (a = 0; a < ACTION_COUNT; ++a)
-        if (!button_allowed(a, g_button_map[a])) button_assign(a, g_button_defaults[a]);
+    for (a = 0; a < ACTION_COUNT; ++a) {
+        if (button_allowed(a, g_button_map[a])) continue;
+        if (action_active(a)) button_assign(a, g_button_defaults[a]);
+        else g_button_map[a] = g_button_defaults[a];
+    }
 }
 
-/* Stored as button + 1 (0, as in older settings files, is the default). */
+/* Stored as button + 1 (0, as in older settings files, is the default).
+ * Read after Always Dash and the movement setting. */
 static void buttons_from_config(const unsigned char *b)
 {
     int a;
     buttons_default();
     for (a = 0; a < ACTION_COUNT; ++a)
         if (b[a] && button_allowed(a, b[a] - 1)) g_button_map[a] = (unsigned char)(b[a] - 1);
-    for (a = 0; a < ACTION_COUNT; ++a) {
-        int other;
-        for (other = a + 1; other < ACTION_COUNT; ++other)
-            if (g_button_map[a] == g_button_map[other]) { buttons_default(); return; }
-    }
+    for (a = 0; a < ACTION_COUNT; ++a)
+        if (action_active(a) && button_holder(g_button_map[a], a) >= 0) { buttons_default(); return; }
 }
 
 static void config_defaults(void)
@@ -244,7 +275,13 @@ static uint32_t ui_cancel_mask(void)
 
 static uint32_t ui_dash_mask(void)
 {
-    return g_button_bits[g_button_map[ACTION_DASH]];
+    return g_always_dash ? 0 : g_button_bits[g_button_map[ACTION_DASH]];
+}
+
+/* L and R as page keys, unless Confirm or Cancel / Menu uses them. */
+static uint32_t ui_page_mask(uint32_t pages)
+{
+    return pages & ~(ui_ok_mask() | ui_cancel_mask());
 }
 
 static int choose_language(int selected)

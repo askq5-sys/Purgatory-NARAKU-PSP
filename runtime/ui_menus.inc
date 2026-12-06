@@ -380,11 +380,12 @@ static int ui_await_blink_alpha(unsigned int frame)
 
 static void ui_controls_scene(void)
 {
+    enum { ROW_MOVE, ROW_ALWAYS_DASH, ROW_CONFIRM, ROW_CANCEL, ROW_DASH, ROW_RESET, ROW_BACK, ROW_COUNT };
     SceCtrlData pad;
     uint32_t prev;
     int cursor = 0, running = 1, awaiting = -1;
     unsigned int frame = 0, await_start = 0;
-    const int rows = 6;          /* movement, three actions, reset, back */
+    const int rows = ROW_COUNT;
 
     sceCtrlPeekBufferPositive(&pad, 1);
     prev = pad.Buttons;
@@ -399,19 +400,31 @@ static void ui_controls_scene(void)
         }
         for (i = 0; i < rows; ++i) {
             float y = 56.0f + i * 27.0f;
-            int act = i - 1;
+            int act = i - ROW_CONFIRM;
             if (i == cursor)
                 draw_solid_rect(29, y - 3, 422, 29, 58, 68, 94, 210);
-            if (i == 0) {
+            if (i == ROW_MOVE) {
                 const char *label = controls_label(5), *value = controls_label(6 + g_move_mode);
                 draw_utf8_wrapped(label, strlen(label), 38, y, 200, 1);
                 ui_draw_settings_value(value, strlen(value), y);
-            } else if (act < ACTION_COUNT) {
+            } else if (i == ROW_ALWAYS_DASH) {
+                const char *value; size_t len;
+                ui_draw_label(UI_L_ALWAYS_DASH, 38, y, 300, 1);
+                if (ui_label_text(g_always_dash ? UI_L_ON : UI_L_OFF, g_language, &value, &len))
+                    ui_draw_settings_value(value, len, y);
+            } else if (i >= ROW_CONFIRM && i <= ROW_DASH) {
                 const char *label = controls_label(1 + act);
-                draw_utf8_wrapped(label, strlen(label), 38, y, 380, 1);
-                ui_draw_button(g_button_map[act], y,
-                               awaiting == act ? ui_await_blink_alpha(frame - await_start) : 255);
-            } else if (act == ACTION_COUNT) {
+                if (action_active(act)) {
+                    draw_utf8_wrapped(label, strlen(label), 38, y, 380, 1);
+                    ui_draw_button(g_button_map[act], y,
+                                   awaiting == act ? ui_await_blink_alpha(frame - await_start) : 255);
+                } else {
+                    /* Always Dash: no Dash button; the row is greyed. */
+                    g_ui_text_alpha = 110;
+                    ui_inventory_name(label, strlen(label), 38, y - 5, 380);
+                    g_ui_text_alpha = 255;
+                }
+            } else if (i == ROW_RESET) {
                 const char *label = controls_label(4);
                 draw_utf8_wrapped(label, strlen(label), 38, y, 444, 1);
             } else {
@@ -449,24 +462,35 @@ static void ui_controls_scene(void)
                 prev = pad.Buttons;
                 continue;
             }
-            if (pressed & PSP_CTRL_UP) { cursor = (cursor + rows - 1) % rows; play_se_async(SE_UI_CURSOR_PATH); }
-            if (pressed & PSP_CTRL_DOWN) { cursor = (cursor + 1) % rows; play_se_async(SE_UI_CURSOR_PATH); }
+            if (pressed & (PSP_CTRL_UP | PSP_CTRL_DOWN)) {
+                int dir = (pressed & PSP_CTRL_UP) ? rows - 1 : 1;
+                do cursor = (cursor + dir) % rows;
+                while (cursor == ROW_DASH && !action_active(ACTION_DASH));
+                play_se_async(SE_UI_CURSOR_PATH);
+            }
             if (pressed & PSP_CTRL_LEFT) step = -1;
             if (pressed & PSP_CTRL_RIGHT) step = 1;
             if (pressed & ok) {
-                if (cursor == 0) step = 1;
-                else if (cursor - 1 < ACTION_COUNT) { awaiting = cursor - 1; await_start = frame; play_se_async(SE_UI_OK_PATH); }
-                else if (cursor - 1 == ACTION_COUNT) { move_mode_set(MOVE_BOTH); buttons_default(); play_se_async(SE_UI_OK_PATH); }
-                else { running = 0; play_se_async(SE_UI_CANCEL_PATH); }
+                if (cursor == ROW_MOVE || cursor == ROW_ALWAYS_DASH) step = 1;
+                else if (cursor >= ROW_CONFIRM && cursor <= ROW_DASH) {
+                    awaiting = cursor - ROW_CONFIRM; await_start = frame; play_se_async(SE_UI_OK_PATH);
+                } else if (cursor == ROW_RESET) {
+                    always_dash_set(0); move_mode_set(MOVE_BOTH); buttons_default();
+                    play_se_async(SE_UI_OK_PATH);
+                } else { running = 0; play_se_async(SE_UI_CANCEL_PATH); }
             } else if (pressed & cancel) {
                 running = 0;
                 play_se_async(SE_UI_CANCEL_PATH);
             }
-            if (step && cursor == 0) {
+            if (step && cursor == ROW_MOVE) {
                 move_mode_set((g_move_mode + (step > 0 ? 1 : MOVE_MODES - 1)) % MOVE_MODES);
                 play_se_async(SE_UI_CURSOR_PATH);
-            } else if (step && cursor - 1 < ACTION_COUNT) {
-                button_assign(cursor - 1, button_cycle(cursor - 1, step));
+            } else if (step && cursor == ROW_ALWAYS_DASH) {
+                always_dash_set(!g_always_dash);
+                play_se_async(SE_UI_CURSOR_PATH);
+            } else if (step && cursor >= ROW_CONFIRM && cursor <= ROW_DASH) {
+                int act = cursor - ROW_CONFIRM;
+                button_assign(act, button_cycle(act, step));
                 play_se_async(SE_UI_CURSOR_PATH);
             }
         }
@@ -476,11 +500,13 @@ static void ui_controls_scene(void)
 
 static void ui_options_scene(void)
 {
+    /* Always Dash moved to Options > Controls, next to the Dash button. */
+    enum { ROW_LANGUAGE, ROW_BGM, ROW_SE, ROW_OPACITY, ROW_CONTROLS, ROW_DELETE, ROW_BACK, ROW_COUNT };
     SceCtrlData pad;
     uint32_t prev;
     int cursor = 0;
     int running = 1;
-    const int rows = 8;
+    const int rows = ROW_COUNT;
 
     /* Settings is normally entered with X.  Do not reinterpret that still-
      * held X as an immediate press on the Language row (the 0.6.1 bug that
@@ -494,31 +520,26 @@ static void ui_options_scene(void)
         ui_panel(20, 12, SCREEN_W - 40, 248);
         ui_draw_label(UI_L_OPTIONS_TITLE, 34, 20, 450, 1);
         for (i = 0; i < rows; ++i) {
-            float y = 54.0f + i * 25.0f;
+            float y = 56.0f + i * 27.0f;
             if (i == cursor)
-                draw_solid_rect(29, y - 2, 422, 26, 58, 68, 94, 210);
-            if (i == 0) {
+                draw_solid_rect(29, y - 3, 422, 29, 58, 68, 94, 210);
+            if (i == ROW_LANGUAGE) {
                 static const char *langs[5] = {"English", "日本語", "简体中文", "繁體中文", "Русский"};
                 ui_draw_label(UI_L_LANGUAGE, 38, y, 280, 1);
                 ui_draw_settings_value(langs[g_language],strlen(langs[g_language]),y);
-            } else if (i == 1) {
-                ui_draw_label(UI_L_ALWAYS_DASH, 38, y, 300, 1);
-                const char *value; size_t len;
-                if(ui_label_text(g_always_dash?UI_L_ON:UI_L_OFF,g_language,&value,&len))
-                    ui_draw_settings_value(value,len,y);
-            } else if (i == 2) {
+            } else if (i == ROW_BGM) {
                 ui_draw_label(UI_L_BGM_VOLUME, 38, y, 300, 1);
                 ui_draw_value_number(g_bgm_volume, y);
-            } else if (i == 3) {
+            } else if (i == ROW_SE) {
                 ui_draw_label(UI_L_SE_VOLUME, 38, y, 300, 1);
                 ui_draw_value_number(g_se_volume, y);
-            } else if (i == 4) {
+            } else if (i == ROW_OPACITY) {
                 ui_draw_label(UI_L_WINDOW_OPACITY, 38, y, 300, 1);
                 ui_draw_value_number(g_window_opacity, y);
-            } else if (i == 5) {
+            } else if (i == ROW_CONTROLS) {
                 const char *label = controls_label(0);
                 draw_utf8_wrapped(label, strlen(label), 38, y, 444, 1);
-            } else if(i==6) {
+            } else if (i == ROW_DELETE) {
                 draw_utf8_wrapped(save_delete_label(0),strlen(save_delete_label(0)),38,y,444,1);
             } else {
                 ui_draw_label(UI_L_BACK, 38, y, 444, 1);
@@ -535,30 +556,26 @@ static void ui_options_scene(void)
             if (pressed & PSP_CTRL_LEFT) delta = -1;
             if (pressed & PSP_CTRL_RIGHT) delta = 1;
             if (pressed & ui_ok_mask()) {
-                if (cursor == 0) delta = 1;
-                else if (cursor == 1) { g_always_dash = !g_always_dash; play_se_async(SE_UI_OK_PATH); }
-                else if (cursor == 5) { play_se_async(SE_UI_OK_PATH); ui_controls_scene(); sceCtrlPeekBufferPositive(&pad,1); pressed = 0; }
-                else if (cursor == 6) { ui_confirm_delete_saves();sceCtrlPeekBufferPositive(&pad,1); }
-                else if (cursor == 7) { running = 0; play_se_async(SE_UI_CANCEL_PATH); }
+                if (cursor == ROW_LANGUAGE) delta = 1;
+                else if (cursor == ROW_CONTROLS) { play_se_async(SE_UI_OK_PATH); ui_controls_scene(); sceCtrlPeekBufferPositive(&pad,1); pressed = 0; }
+                else if (cursor == ROW_DELETE) { ui_confirm_delete_saves();sceCtrlPeekBufferPositive(&pad,1); }
+                else if (cursor == ROW_BACK) { running = 0; play_se_async(SE_UI_CANCEL_PATH); }
             }
             if (delta) {
-                if (cursor == 0) {
+                if (cursor == ROW_LANGUAGE) {
                     g_language = (g_language + (delta > 0 ? 1 : 4)) % 5;
                     play_se_async(SE_UI_CURSOR_PATH);
-                } else if (cursor == 1) {
-                    g_always_dash = !g_always_dash;
-                    play_se_async(SE_UI_CURSOR_PATH);
-                } else if (cursor == 2) {
+                } else if (cursor == ROW_BGM) {
                     g_bgm_volume += delta * 5;
                     if (g_bgm_volume < 0) g_bgm_volume = 0;
                     if (g_bgm_volume > 100) g_bgm_volume = 100;
                     play_se_async(SE_UI_CURSOR_PATH);
-                } else if (cursor == 3) {
+                } else if (cursor == ROW_SE) {
                     g_se_volume += delta * 5;
                     if (g_se_volume < 0) g_se_volume = 0;
                     if (g_se_volume > 100) g_se_volume = 100;
                     play_se_async(SE_UI_CURSOR_PATH);
-                } else if (cursor == 4) {
+                } else if (cursor == ROW_OPACITY) {
                     g_window_opacity += delta * 16;
                     if (g_window_opacity < 64) g_window_opacity = 64;
                     if (g_window_opacity > 255) g_window_opacity = 255;
@@ -720,11 +737,11 @@ static int ui_save_load_scene(
                 cursor = (cursor + 1) % SAVE_SLOT_COUNT;
                 play_se_async(SE_UI_CURSOR_PATH);
             }
-            if (pressed & PSP_CTRL_LTRIGGER) {
+            if (pressed & ui_page_mask(PSP_CTRL_LTRIGGER)) {
                 cursor -= visible; if (cursor < 0) cursor = 0;
                 play_se_async(SE_UI_CURSOR_PATH);
             }
-            if (pressed & PSP_CTRL_RTRIGGER) {
+            if (pressed & ui_page_mask(PSP_CTRL_RTRIGGER)) {
                 cursor += visible; if (cursor >= SAVE_SLOT_COUNT) cursor = SAVE_SLOT_COUNT - 1;
                 play_se_async(SE_UI_CURSOR_PATH);
             }

@@ -1,7 +1,7 @@
 """Options > Controls: each action keeps one button, a button taken from
-another action swaps with it (Confirm and Cancel / Menu never get L or R,
-which turn inventory pages), cycling skips the buttons an action cannot
-use, and the settings file keeps the layout (zero bytes of older files and
+another action swaps with it, Always Dash frees the Dash button for the
+others (Dash gets a free one back), cycling skips the buttons an action
+cannot use, and the settings file keeps the layout (zero bytes of older files and
 a damaged layout give the defaults). The movement setting decides whether
 the d-pad, the stick or both move, and the directions that do not move
 become buttons an action can use."""
@@ -28,6 +28,7 @@ C = r'''
 #include <assert.h>
 #include <stdio.h>
 #include "runtime/pad_input.h"
+static int g_always_dash;
 ''' + src[a:b] + r'''
 int main(void)
 {
@@ -66,32 +67,36 @@ int main(void)
     /* Swap: Confirm takes Circle, Cancel gets Cross. */
     button_assign(ACTION_CONFIRM, BUTTON_CIRCLE);
     assert(g_button_map[ACTION_CONFIRM] == BUTTON_CIRCLE && g_button_map[ACTION_CANCEL] == BUTTON_CROSS);
-    /* Confirm and Cancel cannot take L or R. */
+    /* L and R can be given to any action (pages then skip them). */
     button_assign(ACTION_CANCEL, BUTTON_L);
-    assert(g_button_map[ACTION_CANCEL] == BUTTON_CROSS);
-    for (int i = 0; i < 20; ++i) {
-        int c = button_cycle(ACTION_CONFIRM, 1);
-        assert(c != BUTTON_L && c != BUTTON_R);
-        button_assign(ACTION_CONFIRM, c);
-        assert(g_button_map[0] != g_button_map[1] && g_button_map[1] != g_button_map[2] && g_button_map[0] != g_button_map[2]);
-    }
-    /* Dash on L; Cancel takes Dash's old place? Dash -> Circle-holder swap
-     * would give Cancel L, which it cannot use: it gets a free button. */
+    assert(g_button_map[ACTION_CANCEL] == BUTTON_L);
+    /* Confirm takes R from Dash: Dash gets Confirm's old Circle. */
+    button_assign(ACTION_CONFIRM, BUTTON_R);
+    assert(g_button_map[ACTION_CONFIRM] == BUTTON_R && g_button_map[ACTION_DASH] == BUTTON_CIRCLE);
+    /* Always Dash: Dash has no button, its button is free for the others. */
     buttons_default();
-    button_assign(ACTION_DASH, BUTTON_L);
-    button_assign(ACTION_DASH, BUTTON_CIRCLE);
-    assert(g_button_map[ACTION_DASH] == BUTTON_CIRCLE);
-    assert(g_button_map[ACTION_CANCEL] != BUTTON_L && g_button_map[ACTION_CANCEL] != BUTTON_R &&
-           g_button_map[ACTION_CANCEL] != BUTTON_CROSS && g_button_map[ACTION_CANCEL] != BUTTON_CIRCLE);
+    always_dash_set(1);
+    button_assign(ACTION_CONFIRM, BUTTON_R);
+    assert(g_button_map[ACTION_CONFIRM] == BUTTON_R && g_button_map[ACTION_CANCEL] == BUTTON_CIRCLE);
+    /* Dash back on: its R is taken (and R is its default): a free button. */
+    always_dash_set(0);
+    assert(g_button_map[ACTION_DASH] != BUTTON_R && g_button_map[ACTION_DASH] != BUTTON_CIRCLE);
+    always_dash_set(1); always_dash_set(0);
+    buttons_default();
     /* Every action in turn through every button stays a valid layout. */
-    for (int act = 0; act < ACTION_COUNT; ++act)
-        for (int k = 0; k < BUTTON_COUNT * 2; ++k) {
-            button_assign(act, button_cycle(act, k & 1 ? 1 : -1));
-            for (int x = 0; x < ACTION_COUNT; ++x) {
-                assert(button_allowed(x, g_button_map[x]));
-                for (int y = x + 1; y < ACTION_COUNT; ++y) assert(g_button_map[x] != g_button_map[y]);
+    for (int ad = 0; ad < 2; ++ad)
+        for (int act = 0; act < ACTION_COUNT; ++act)
+            for (int k = 0; k < BUTTON_COUNT * 2; ++k) {
+                always_dash_set(ad && k % 5 == 0 ? !g_always_dash : g_always_dash);
+                if (!action_active(act)) continue;
+                button_assign(act, button_cycle(act, k & 1 ? 1 : -1));
+                for (int x = 0; x < ACTION_COUNT; ++x) {
+                    assert(button_allowed(x, g_button_map[x]));
+                    for (int y = x + 1; y < ACTION_COUNT; ++y)
+                        if (action_active(x) && action_active(y)) assert(g_button_map[x] != g_button_map[y]);
+                }
             }
-        }
+    always_dash_set(0);
     /* Settings file bytes. */
     buttons_default();
     button_assign(ACTION_CANCEL, BUTTON_START);
@@ -108,7 +113,13 @@ int main(void)
     assert(!memcmp(g_button_map, g_button_defaults, sizeof g_button_map));
     cfg[0] = BUTTON_L + 1; cfg[1] = 0; cfg[2] = 0;
     buttons_from_config(cfg);
-    assert(g_button_map[ACTION_CONFIRM] == BUTTON_CROSS);
+    assert(g_button_map[ACTION_CONFIRM] == BUTTON_L);
+    /* With Always Dash, Dash may keep a button another action has. */
+    g_always_dash = 1;
+    cfg[0] = BUTTON_R + 1; cfg[1] = 0; cfg[2] = BUTTON_R + 1;
+    buttons_from_config(cfg);
+    assert(g_button_map[ACTION_CONFIRM] == BUTTON_R && g_button_map[ACTION_DASH] == BUTTON_R);
+    g_always_dash = 0;
     puts("ok");
     return 0;
 }

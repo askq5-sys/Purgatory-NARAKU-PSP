@@ -79,13 +79,16 @@ Its wording and layout have not undergone a complete Russian playthrough.
 | R | Dash |
 
 These are the defaults. In Options > Controls, Confirm on an action makes
-its button blink until the new button is pressed (any face button, SELECT
-or START; L or R for Dash only, since L and R turn the inventory pages);
-left and right step through the buttons as well. Movement there chooses
-the d-pad and the analog stick, the d-pad only or the stick only; the four
-directions that do not move can then be given to an action.
-The controls sign in the second room asks whether to open these settings
-instead of showing a picture of the default buttons.
+its button blink until the new button is pressed (a face button, L, R,
+SELECT or START; L and R stop turning pages in the inventory and the save
+list when Confirm or Cancel / Menu uses them); left and right step through the
+buttons as well. Always Dash is set there too: while it is on, Dash has no
+button and its button is free for the others. Movement chooses the d-pad
+and the analog stick, the d-pad only or the stick only; the four
+directions that do not move can then be given to an action. The controls
+sign in the second room asks whether to open these settings instead of
+showing a picture of the default buttons (the same picture is left out
+of Map114's series of cards).
 
 ## Installation and builds
 
