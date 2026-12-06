@@ -78,9 +78,10 @@ Its wording and layout have not undergone a complete Russian playthrough.
 | O | Open menu / cancel |
 | R | Dash |
 
-These are the defaults. Options > Controls sets the button for Confirm,
-Cancel / Menu and Dash (any face button, SELECT or START; L or R for Dash
-only, since L and R turn the inventory pages).
+These are the defaults. In Options > Controls, Confirm on an action makes
+its button blink until the new button is pressed (any face button, SELECT
+or START; L or R for Dash only, since L and R turn the inventory pages);
+left and right step through the buttons as well.
 
 ## Installation and builds
 

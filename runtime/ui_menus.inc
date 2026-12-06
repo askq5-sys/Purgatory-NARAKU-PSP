@@ -272,14 +272,15 @@ static void ui_line(float x0, float y0, float x1, float y1, uint32_t color)
 
 /* A PSP button, right-aligned to the settings value column at row y: the
  * four face buttons as their coloured symbols (the font has no ○ △ □),
- * the others by name. */
-static void ui_draw_button(int button, float y)
+ * the others by name. alpha 0..255 makes it blink while a new button is
+ * awaited. */
+static void ui_draw_button(int button, float y, int alpha)
 {
     const float cx = 434.0f, cy = y + 11.0f, r = 7.0f;
     int i;
     switch (button) {
     case BUTTON_CROSS: {
-        uint32_t c = GU_RGBA(120, 160, 255, 255);
+        uint32_t c = GU_RGBA(120, 160, 255, alpha);
         ui_line(cx - r, cy - r, cx + r + 1, cy + r + 1, c);
         ui_line(cx - r + 1, cy - r, cx + r + 2, cy + r + 1, c);
         ui_line(cx + r, cy - r, cx - r - 1, cy + r + 1, c);
@@ -287,7 +288,7 @@ static void ui_draw_button(int button, float y)
         break;
     }
     case BUTTON_CIRCLE: {
-        uint32_t c = GU_RGBA(255, 90, 100, 255);
+        uint32_t c = GU_RGBA(255, 90, 100, alpha);
         for (i = 0; i < 24; ++i) {
             float a0 = i * 6.2831853f / 24, a1 = (i + 1) * 6.2831853f / 24;
             ui_line(cx + r * cosf(a0), cy + r * sinf(a0), cx + r * cosf(a1), cy + r * sinf(a1), c);
@@ -297,7 +298,7 @@ static void ui_draw_button(int button, float y)
         break;
     }
     case BUTTON_TRIANGLE: {
-        uint32_t c = GU_RGBA(80, 220, 150, 255);
+        uint32_t c = GU_RGBA(80, 220, 150, alpha);
         for (i = 0; i < 2; ++i) {
             float t = cy - r + i, b = cy + r - 1 - i, w = r - i;
             ui_line(cx, t, cx - w, b, c);
@@ -307,7 +308,7 @@ static void ui_draw_button(int button, float y)
         break;
     }
     case BUTTON_SQUARE: {
-        uint32_t c = GU_RGBA(255, 140, 220, 255);
+        uint32_t c = GU_RGBA(255, 140, 220, alpha);
         for (i = 0; i < 2; ++i) {
             float a = r - 1 - i;
             ui_line(cx - a, cy - a, cx + a, cy - a, c);
@@ -320,23 +321,44 @@ static void ui_draw_button(int button, float y)
     default: {
         static const char *names[BUTTON_COUNT] = {"", "", "", "", "L", "R", "SELECT", "START"};
         const char *name = names[button >= 0 && button < BUTTON_COUNT ? button : 0];
-        ui_draw_settings_value(name, strlen(name), y);
+        const char *p = name;
+        float width = 0.0f;
+        while (*p) {
+            const uint8_t *rec = font_find_glyph((uint8_t)*p++);
+            width += (rec ? rec[7] : 10) * 0.75f;
+        }
+        g_ui_text_alpha = alpha;
+        ui_inventory_name(name, strlen(name), 444.0f - width, y - 5.0f, width + 1.0f);
+        g_ui_text_alpha = 255;
         break;
     }
     }
+}
+
+/* While a new button is awaited the old one blinks like a lamp on a relay
+ * with a large capacitor across it: it lights up quickly, then fades out
+ * slowly, about once a second. */
+static int ui_await_blink_alpha(unsigned int frame)
+{
+    unsigned int t = frame % 60u;
+    float level = t < 30u ? 1.0f - expf(-(float)t / 3.0f)
+                          : expf(-(float)(t - 30u) / 7.0f);
+    return 30 + (int)(225.0f * level);
 }
 
 static void ui_controls_scene(void)
 {
     SceCtrlData pad;
     uint32_t prev;
-    int cursor = 0, running = 1;
+    int cursor = 0, running = 1, awaiting = -1;
+    unsigned int frame = 0, await_start = 0;
     const int rows = 5;          /* three actions, reset, back */
 
     sceCtrlPeekBufferPositive(&pad, 1);
     prev = pad.Buttons;
     while (running) {
         int i;
+        ++frame;
         ui_frame_begin();
         ui_panel(20, 12, SCREEN_W - 40, 248);
         {
@@ -350,7 +372,8 @@ static void ui_controls_scene(void)
             if (i < ACTION_COUNT) {
                 const char *label = controls_label(1 + i);
                 draw_utf8_wrapped(label, strlen(label), 38, y, 380, 1);
-                ui_draw_button(g_button_map[i], y);
+                ui_draw_button(g_button_map[i], y,
+                               awaiting == i ? ui_await_blink_alpha(frame - await_start) : 255);
             } else if (i == ACTION_COUNT) {
                 const char *label = controls_label(4);
                 draw_utf8_wrapped(label, strlen(label), 38, y, 444, 1);
@@ -367,12 +390,34 @@ static void ui_controls_scene(void)
              * again under the new layout. */
             uint32_t ok = ui_ok_mask(), cancel = ui_cancel_mask();
             int step = 0;
+            if (awaiting >= 0) {
+                /* The next button pressed is the new one; a button this
+                 * action cannot use is refused, the d-pad leaves it as it
+                 * was. */
+                if (pressed & (PSP_CTRL_UP | PSP_CTRL_DOWN | PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
+                    awaiting = -1;
+                    play_se_async(SE_UI_CANCEL_PATH);
+                } else if (pressed) {
+                    int b;
+                    for (b = 0; b < BUTTON_COUNT; ++b)
+                        if (pressed & g_button_bits[b]) break;
+                    if (b < BUTTON_COUNT && button_allowed(awaiting, b)) {
+                        button_assign(awaiting, b);
+                        awaiting = -1;
+                        play_se_async(SE_UI_OK_PATH);
+                    } else if (b < BUTTON_COUNT) {
+                        play_se_async(SE_UI_BUZZER_PATH);
+                    }
+                }
+                prev = pad.Buttons;
+                continue;
+            }
             if (pressed & PSP_CTRL_UP) { cursor = (cursor + rows - 1) % rows; play_se_async(SE_UI_CURSOR_PATH); }
             if (pressed & PSP_CTRL_DOWN) { cursor = (cursor + 1) % rows; play_se_async(SE_UI_CURSOR_PATH); }
             if (pressed & PSP_CTRL_LEFT) step = -1;
             if (pressed & PSP_CTRL_RIGHT) step = 1;
             if (pressed & ok) {
-                if (cursor < ACTION_COUNT) step = 1;
+                if (cursor < ACTION_COUNT) { awaiting = cursor; await_start = frame; play_se_async(SE_UI_OK_PATH); }
                 else if (cursor == ACTION_COUNT) { buttons_default(); play_se_async(SE_UI_OK_PATH); }
                 else { running = 0; play_se_async(SE_UI_CANCEL_PATH); }
             } else if (pressed & cancel) {
