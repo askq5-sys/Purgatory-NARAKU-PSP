@@ -380,7 +380,7 @@ static int ui_await_blink_alpha(unsigned int frame)
 
 static void ui_controls_scene(void)
 {
-    enum { ROW_MOVE, ROW_ALWAYS_DASH, ROW_CONFIRM, ROW_CANCEL, ROW_DASH, ROW_RESET, ROW_BACK, ROW_COUNT };
+    enum { ROW_MOVE, ROW_CONFIRM, ROW_CANCEL, ROW_DASH, ROW_ALWAYS_DASH, ROW_RESET, ROW_BACK, ROW_COUNT };
     SceCtrlData pad;
     uint32_t prev;
     int cursor = 0, running = 1, awaiting = -1;
