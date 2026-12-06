@@ -45,6 +45,10 @@ static void ui_inventory_snapshot(InventorySnapshot *snapshot)
 
 /* Compact inventory labels retain the full glyph cell (including descenders).
  * Fit long note titles into a column; do not truncate UTF-8 or color escapes. */
+/* Text opacity for ui_inventory_name: MZ draws disabled entries (an empty
+ * slot in the load list) at translucentOpacity, 160. */
+static int g_ui_text_alpha = 255;
+
 static void ui_inventory_name(const char *text, size_t len, float x, float y, float width)
 {
     const char *p = text, *end = text + len;
@@ -72,7 +76,7 @@ static void ui_inventory_name(const char *text, size_t len, float x, float y, fl
         if (!rec) continue;
         slot = read_u16_le(rec + 5); adv = rec[7];
         font_run_glyph(&run, rec[4]);
-        tint = 0xff000000u | g_text_palette[color][0] |
+        tint = ((uint32_t)g_ui_text_alpha << 24) | g_text_palette[color][0] |
             (g_text_palette[color][1] << 8) | (g_text_palette[color][2] << 16);
         draw_bound_rect_color((slot % FONT_COLS) * FONT_CELL_W,
             (slot / FONT_COLS) * FONT_CELL_H, adv, FONT_CELL_H,

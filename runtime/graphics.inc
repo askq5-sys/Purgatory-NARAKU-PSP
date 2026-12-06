@@ -205,6 +205,22 @@ static void draw_texture_alpha(
     sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
 }
 
+/* A rectangle shaded from one colour at the top to another at the bottom
+ * (MZ gradientFillRect, vertical). */
+static void draw_vertical_gradient_rect(float x, float y, float w, float h,
+                                        uint32_t top, uint32_t bottom)
+{
+    ColorVertex *v = (ColorVertex *)sceGuGetMemory(4 * sizeof(ColorVertex));
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuShadeModel(GU_SMOOTH);
+    v[0].color = top;    v[0].x = x;     v[0].y = y;     v[0].z = 0.0f;
+    v[1].color = top;    v[1].x = x + w; v[1].y = y;     v[1].z = 0.0f;
+    v[2].color = bottom; v[2].x = x;     v[2].y = y + h; v[2].z = 0.0f;
+    v[3].color = bottom; v[3].x = x + w; v[3].y = y + h; v[3].z = 0.0f;
+    sceGuDrawArray(GU_TRIANGLE_STRIP, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 4, NULL, v);
+    sceGuEnable(GU_TEXTURE_2D);
+}
+
 static void draw_solid_rect(float x, float y, float w, float h, int r, int g, int b, int a)
 {
     sceGuDisable(GU_TEXTURE_2D);

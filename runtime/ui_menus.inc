@@ -390,8 +390,10 @@ static int ui_save_load_scene(
     struct { signed char state; int map_id, x, y, actor; uint32_t playtime; } meta[SAVE_SLOT_COUNT];
     memset(meta, 0, sizeof(meta));
     clear_save_previews();
+    unsigned int frame = 0;
     while (1) {
         int i;
+        ++frame;
         if (cursor < scroll) scroll = cursor;
         if (cursor >= scroll + visible) scroll = cursor - visible + 1;
         if (scroll < 0) scroll = 0;
@@ -428,10 +430,21 @@ static int ui_save_load_scene(
                 actor = meta[slot - 1].actor;
             }
 
-            if (slot - 1 == cursor)
-                draw_solid_rect(10.0f, y, 460.0f, 36.0f, 72, 8, 20, 220);
-            else if ((i & 1) == 0)
-                draw_solid_rect(10.0f, y, 460.0f, 36.0f, 12, 8, 9, 135);
+            /* As in MZ: every row has the dim item background, a vertical
+             * gradient; the cursor row is covered by the blood-red cursor,
+             * which blinks (opacity 255 -> 95 -> 255 every 40 frames,
+             * Window._updateCursor). */
+            draw_vertical_gradient_rect(10.0f, y, 460.0f, 36.0f,
+                                        GU_RGBA(32, 32, 32, 128), GU_RGBA(0, 0, 0, 128));
+            if (slot - 1 == cursor) {
+                int blink = (int)(frame % 40u);
+                int alpha = 255 - (blink < 20 ? blink : 40 - blink) * 8;
+                draw_vertical_gradient_rect(10.0f, y, 460.0f, 36.0f,
+                                            GU_RGBA(58, 9, 18, alpha), GU_RGBA(46, 0, 8, alpha));
+            }
+            /* In the load list an empty slot cannot be chosen: its label is
+             * drawn translucent (grey), like a disabled MZ entry. */
+            g_ui_text_alpha = (!saving && !exists) ? 160 : 255;
 
             if (g_language == 0) {
                 snprintf(slot_text, sizeof(slot_text), "file %d", slot);
@@ -444,6 +457,7 @@ static int ui_save_load_scene(
                 snprintf(slot_text, sizeof(slot_text), "%d", slot);
                 ui_inventory_name(slot_text, strlen(slot_text), 82, y + 2, 32);
             }
+            g_ui_text_alpha = 255;
 
             if (exists) {
                 char time_text[32];

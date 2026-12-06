@@ -38,6 +38,9 @@ static void *g_ui_char_atlas;
 #define draw_naraku_window(...) ((void)0)
 #define ui_inventory_name(...) ((void)0)
 #define draw_solid_rect(...) ((void)0)
+#define draw_vertical_gradient_rect(...) ((void)0)
+#define GU_RGBA(r,g,b,a) 0u
+static int g_ui_text_alpha;
 #define bind_texture_8888(...) ((void)0)
 #define set_pixel_art_texture_state(...) ((void)0)
 #define sceGuTexFilter(...) ((void)0)

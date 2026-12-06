@@ -29,6 +29,7 @@ def block(text, start, end_marker):
 
 current = '\n'.join([
     'static int32_t g_font_clut_rgb = -1;',
+    'static int g_ui_text_alpha = 255;',
     fn(font, 'font_find_glyph'), fn(font, 'utf8_next_cp'),
     block(font, 'static const uint8_t g_text_palette', '};\n'),
     fn(font, 'bind_font_page_color'),
