@@ -518,6 +518,7 @@ static void render_world(
     }
 
     DIAG_GE_MARK(GE_OVERLAYS);
+    overdrive_apply();
     perf_hud_draw();
     DIAG_GE_MARK(GE_HUD);
     DIAG_GE_END(m->id);

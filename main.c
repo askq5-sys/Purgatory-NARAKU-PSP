@@ -480,6 +480,7 @@ static int g_screen_flash_remaining = 0;
 #include "runtime/helpers.inc"
 #include "runtime/files.inc"
 #include "runtime/graphics.inc"
+#include "runtime/overdrive.inc"
 #include "runtime/font_text.inc"
 #include "runtime/input.inc"
 #include "runtime/diag_shot.inc"

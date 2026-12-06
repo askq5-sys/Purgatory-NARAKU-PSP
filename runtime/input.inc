@@ -159,6 +159,7 @@ static void config_defaults(void)
     g_map5_key_migration_done = 1;
     g_config_valid = 0;
     g_move_mode = MOVE_BOTH;
+    g_overdrive_level = 0;
     buttons_default();
 }
 
@@ -183,6 +184,7 @@ static int load_config(void)
         g_window_opacity = b[8] >= 64 ? (int)b[8] : 195;
         g_map5_key_migration_done = b[9] ? 1 : 0;
         if (n >= 14) g_move_mode = b[13] < MOVE_MODES ? (int)b[13] : MOVE_BOTH;
+        if (n >= 15) g_overdrive_level = b[14] <= 3 ? (int)b[14] : 0;
         if (n >= 10 + ACTION_COUNT) buttons_from_config(b + 10);
         g_config_valid = 1;
         return 1;
@@ -241,6 +243,7 @@ static void save_config(void)
         int a;
         for (a = 0; a < ACTION_COUNT; ++a) b[10 + a] = (unsigned char)(g_button_map[a] + 1);
         b[13] = (unsigned char)g_move_mode;
+        b[14] = (unsigned char)g_overdrive_level;
     }
     f = fopen(CONFIG_PATH, "wb");
     if (!f) return;

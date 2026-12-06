@@ -90,6 +90,13 @@ sign in the second room asks whether to open these settings instead of
 showing a picture of the default buttons (the same picture is left out
 of Map114's series of cards).
 
+Options > LCD overdrive (off by default, strengths 1 to 3) counters the
+PSP-1000 screen's slow response, which makes a moving sprite look see-
+through: like a monitor's overdrive, each pixel is pushed a little past its
+new value by how much it changed since the last frame
+(`runtime/overdrive.inc`, three GE passes per frame; still pixels are left
+exactly as drawn).
+
 ## Installation and builds
 
 The repository holds the runtime source and build tools, not the game data.

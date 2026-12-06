@@ -501,7 +501,12 @@ static void ui_controls_scene(void)
 static void ui_options_scene(void)
 {
     /* Always Dash moved to Options > Controls, next to the Dash button. */
-    enum { ROW_LANGUAGE, ROW_BGM, ROW_SE, ROW_OPACITY, ROW_CONTROLS, ROW_DELETE, ROW_BACK, ROW_COUNT };
+    enum { ROW_LANGUAGE, ROW_BGM, ROW_SE, ROW_OPACITY, ROW_OVERDRIVE, ROW_CONTROLS, ROW_DELETE, ROW_BACK,
+           ROW_COUNT };
+    /* LCD overdrive (runtime/overdrive.inc), in words the font has. */
+    static const char *overdrive_label[5] = {
+        "LCD overdrive", "残像軽減", "降低残影", "減少殘影", "Подавление шлейфа"
+    };
     SceCtrlData pad;
     uint32_t prev;
     int cursor = 0;
@@ -520,9 +525,9 @@ static void ui_options_scene(void)
         ui_panel(20, 12, SCREEN_W - 40, 248);
         ui_draw_label(UI_L_OPTIONS_TITLE, 34, 20, 450, 1);
         for (i = 0; i < rows; ++i) {
-            float y = 56.0f + i * 27.0f;
+            float y = 54.0f + i * 25.0f;
             if (i == cursor)
-                draw_solid_rect(29, y - 3, 422, 29, 58, 68, 94, 210);
+                draw_solid_rect(29, y - 2, 422, 26, 58, 68, 94, 210);
             if (i == ROW_LANGUAGE) {
                 static const char *langs[5] = {"English", "日本語", "简体中文", "繁體中文", "Русский"};
                 ui_draw_label(UI_L_LANGUAGE, 38, y, 280, 1);
@@ -536,6 +541,14 @@ static void ui_options_scene(void)
             } else if (i == ROW_OPACITY) {
                 ui_draw_label(UI_L_WINDOW_OPACITY, 38, y, 300, 1);
                 ui_draw_value_number(g_window_opacity, y);
+            } else if (i == ROW_OVERDRIVE) {
+                const char *label = overdrive_label[g_language >= 0 && g_language < 5 ? g_language : 0];
+                draw_utf8_wrapped(label, strlen(label), 38, y, 380, 1);
+                if (g_overdrive_level) ui_draw_value_number(g_overdrive_level, y);
+                else {
+                    const char *value; size_t len;
+                    if (ui_label_text(UI_L_OFF, g_language, &value, &len)) ui_draw_settings_value(value, len, y);
+                }
             } else if (i == ROW_CONTROLS) {
                 const char *label = controls_label(0);
                 draw_utf8_wrapped(label, strlen(label), 38, y, 444, 1);
@@ -556,7 +569,7 @@ static void ui_options_scene(void)
             if (pressed & PSP_CTRL_LEFT) delta = -1;
             if (pressed & PSP_CTRL_RIGHT) delta = 1;
             if (pressed & ui_ok_mask()) {
-                if (cursor == ROW_LANGUAGE) delta = 1;
+                if (cursor == ROW_LANGUAGE || cursor == ROW_OVERDRIVE) delta = 1;
                 else if (cursor == ROW_CONTROLS) { play_se_async(SE_UI_OK_PATH); ui_controls_scene(); sceCtrlPeekBufferPositive(&pad,1); pressed = 0; }
                 else if (cursor == ROW_DELETE) { ui_confirm_delete_saves();sceCtrlPeekBufferPositive(&pad,1); }
                 else if (cursor == ROW_BACK) { running = 0; play_se_async(SE_UI_CANCEL_PATH); }
@@ -574,6 +587,9 @@ static void ui_options_scene(void)
                     g_se_volume += delta * 5;
                     if (g_se_volume < 0) g_se_volume = 0;
                     if (g_se_volume > 100) g_se_volume = 100;
+                    play_se_async(SE_UI_CURSOR_PATH);
+                } else if (cursor == ROW_OVERDRIVE) {
+                    g_overdrive_level = (g_overdrive_level + (delta > 0 ? 1 : 3)) % 4;
                     play_se_async(SE_UI_CURSOR_PATH);
                 } else if (cursor == ROW_OPACITY) {
                     g_window_opacity += delta * 16;
