@@ -524,6 +524,7 @@ static void render_world(
     g_last_world_buffer = g_draw_buffer;
     g_last_world_buffer_valid = 1;
     g_draw_buffer = sceGuSwapBuffers();
+    diag_shot_poll();
     ++g_world_render_frames;
     ++g_playtime_frames;
     if (g_screen_flash_remaining > 0) {

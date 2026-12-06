@@ -152,6 +152,7 @@ static void ui_frame_end(void)
     sceDisplayWaitVblankStart();
     perf_after_vblank();
     g_draw_buffer = sceGuSwapBuffers();
+    diag_shot_poll();
 }
 
 static void ui_panel(float x, float y, float w, float h)
