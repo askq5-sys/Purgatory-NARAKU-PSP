@@ -16,6 +16,8 @@ pre=r'''#include <stdint.h>
 #include <assert.h>
 #define PSP_CTRL_CROSS 1
 #define PSP_CTRL_CIRCLE 2
+static uint32_t ui_ok_mask(void){return PSP_CTRL_CROSS;}
+static uint32_t ui_cancel_mask(void){return PSP_CTRL_CIRCLE;}
 typedef struct {int id;} MapState;
 typedef struct {uint32_t Buttons;} SceCtrlData;
 static int g_language,g_runtime_message_active,g_runtime_message_surface_ready,g_runtime_message_openness;

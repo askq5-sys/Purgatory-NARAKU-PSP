@@ -285,7 +285,7 @@ static void vm_wait_text_page(
         vm_render_frame(m, char_atlas, tile_x, tile_y, direction_row, 0, 0);
         sceCtrlPeekBufferPositive(&pad, 1);
         if (auto_advance && ++auto_frames >= 30) break;
-        if ((pad.Buttons & ~prev) & (PSP_CTRL_CROSS | PSP_CTRL_CIRCLE)) break;
+        if ((pad.Buttons & ~prev) & (ui_ok_mask() | ui_cancel_mask())) break;
         prev = pad.Buttons;
     }
 

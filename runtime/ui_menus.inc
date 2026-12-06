@@ -245,13 +245,156 @@ static void ui_confirm_delete_saves(void)
     }while(1);
 }
 
+/* Options > Controls. Only characters the game's font already has are
+ * used (the font holds the glyphs of the game's own text). */
+static const char *controls_label(int id)
+{
+    static const char *text[5][5] = {
+        {"Controls", "Confirm", "Cancel / Menu", "Dash", "Reset to defaults"},
+        {"ボタン設定", "決定", "キャンセル・メニュー", "ダッシュ", "初期設定に戻す"},
+        {"控制设置", "确定", "取消/菜单", "奔跑", "恢复默认"},
+        {"按鍵設定", "確定", "取消/選單", "奔跑", "恢復預設"},
+        {"Управление", "Подтвердить", "Отмена / Меню", "Бег", "Сбросить"}
+    };
+    int lang = g_language >= 0 && g_language < 5 ? g_language : 0;
+    return text[lang][id >= 0 && id < 5 ? id : 0];
+}
+
+static void ui_line(float x0, float y0, float x1, float y1, uint32_t color)
+{
+    ColorVertex *v = (ColorVertex *)sceGuGetMemory(2 * sizeof(ColorVertex));
+    v[0].color = color; v[0].x = x0; v[0].y = y0; v[0].z = 0.0f;
+    v[1].color = color; v[1].x = x1; v[1].y = y1; v[1].z = 0.0f;
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, NULL, v);
+    sceGuEnable(GU_TEXTURE_2D);
+}
+
+/* A PSP button, right-aligned to the settings value column at row y: the
+ * four face buttons as their coloured symbols (the font has no ○ △ □),
+ * the others by name. */
+static void ui_draw_button(int button, float y)
+{
+    const float cx = 434.0f, cy = y + 11.0f, r = 7.0f;
+    int i;
+    switch (button) {
+    case BUTTON_CROSS: {
+        uint32_t c = GU_RGBA(120, 160, 255, 255);
+        ui_line(cx - r, cy - r, cx + r + 1, cy + r + 1, c);
+        ui_line(cx - r + 1, cy - r, cx + r + 2, cy + r + 1, c);
+        ui_line(cx + r, cy - r, cx - r - 1, cy + r + 1, c);
+        ui_line(cx + r + 1, cy - r, cx - r, cy + r + 1, c);
+        break;
+    }
+    case BUTTON_CIRCLE: {
+        uint32_t c = GU_RGBA(255, 90, 100, 255);
+        for (i = 0; i < 24; ++i) {
+            float a0 = i * 6.2831853f / 24, a1 = (i + 1) * 6.2831853f / 24;
+            ui_line(cx + r * cosf(a0), cy + r * sinf(a0), cx + r * cosf(a1), cy + r * sinf(a1), c);
+            ui_line(cx + (r - 1) * cosf(a0), cy + (r - 1) * sinf(a0),
+                    cx + (r - 1) * cosf(a1), cy + (r - 1) * sinf(a1), c);
+        }
+        break;
+    }
+    case BUTTON_TRIANGLE: {
+        uint32_t c = GU_RGBA(80, 220, 150, 255);
+        for (i = 0; i < 2; ++i) {
+            float t = cy - r + i, b = cy + r - 1 - i, w = r - i;
+            ui_line(cx, t, cx - w, b, c);
+            ui_line(cx - w, b, cx + w, b, c);
+            ui_line(cx + w, b, cx, t, c);
+        }
+        break;
+    }
+    case BUTTON_SQUARE: {
+        uint32_t c = GU_RGBA(255, 140, 220, 255);
+        for (i = 0; i < 2; ++i) {
+            float a = r - 1 - i;
+            ui_line(cx - a, cy - a, cx + a, cy - a, c);
+            ui_line(cx + a, cy - a, cx + a, cy + a, c);
+            ui_line(cx + a, cy + a, cx - a, cy + a, c);
+            ui_line(cx - a, cy + a, cx - a, cy - a, c);
+        }
+        break;
+    }
+    default: {
+        static const char *names[BUTTON_COUNT] = {"", "", "", "", "L", "R", "SELECT", "START"};
+        const char *name = names[button >= 0 && button < BUTTON_COUNT ? button : 0];
+        ui_draw_settings_value(name, strlen(name), y);
+        break;
+    }
+    }
+}
+
+static void ui_controls_scene(void)
+{
+    SceCtrlData pad;
+    uint32_t prev;
+    int cursor = 0, running = 1;
+    const int rows = 5;          /* three actions, reset, back */
+
+    sceCtrlPeekBufferPositive(&pad, 1);
+    prev = pad.Buttons;
+    while (running) {
+        int i;
+        ui_frame_begin();
+        ui_panel(20, 12, SCREEN_W - 40, 248);
+        {
+            const char *title = controls_label(0);
+            draw_utf8_wrapped(title, strlen(title), 34, 20, 450, 1);
+        }
+        for (i = 0; i < rows; ++i) {
+            float y = 56.0f + i * 27.0f;
+            if (i == cursor)
+                draw_solid_rect(29, y - 3, 422, 29, 58, 68, 94, 210);
+            if (i < ACTION_COUNT) {
+                const char *label = controls_label(1 + i);
+                draw_utf8_wrapped(label, strlen(label), 38, y, 380, 1);
+                ui_draw_button(g_button_map[i], y);
+            } else if (i == ACTION_COUNT) {
+                const char *label = controls_label(4);
+                draw_utf8_wrapped(label, strlen(label), 38, y, 444, 1);
+            } else {
+                ui_draw_label(UI_L_BACK, 38, y, 444, 1);
+            }
+        }
+        ui_frame_end();
+
+        sceCtrlPeekBufferPositive(&pad, 1);
+        {
+            uint32_t pressed = pad.Buttons & ~prev;
+            /* Read before a change, so the press that made it is not taken
+             * again under the new layout. */
+            uint32_t ok = ui_ok_mask(), cancel = ui_cancel_mask();
+            int step = 0;
+            if (pressed & PSP_CTRL_UP) { cursor = (cursor + rows - 1) % rows; play_se_async(SE_UI_CURSOR_PATH); }
+            if (pressed & PSP_CTRL_DOWN) { cursor = (cursor + 1) % rows; play_se_async(SE_UI_CURSOR_PATH); }
+            if (pressed & PSP_CTRL_LEFT) step = -1;
+            if (pressed & PSP_CTRL_RIGHT) step = 1;
+            if (pressed & ok) {
+                if (cursor < ACTION_COUNT) step = 1;
+                else if (cursor == ACTION_COUNT) { buttons_default(); play_se_async(SE_UI_OK_PATH); }
+                else { running = 0; play_se_async(SE_UI_CANCEL_PATH); }
+            } else if (pressed & cancel) {
+                running = 0;
+                play_se_async(SE_UI_CANCEL_PATH);
+            }
+            if (step && cursor < ACTION_COUNT) {
+                button_assign(cursor, button_cycle(cursor, step));
+                play_se_async(SE_UI_CURSOR_PATH);
+            }
+        }
+        prev = pad.Buttons;
+    }
+}
+
 static void ui_options_scene(void)
 {
     SceCtrlData pad;
     uint32_t prev;
     int cursor = 0;
     int running = 1;
-    const int rows = 7;
+    const int rows = 8;
 
     /* Settings is normally entered with X.  Do not reinterpret that still-
      * held X as an immediate press on the Language row (the 0.6.1 bug that
@@ -265,9 +408,9 @@ static void ui_options_scene(void)
         ui_panel(20, 12, SCREEN_W - 40, 248);
         ui_draw_label(UI_L_OPTIONS_TITLE, 34, 20, 450, 1);
         for (i = 0; i < rows; ++i) {
-            float y = 56.0f + i * 27.0f;
+            float y = 54.0f + i * 25.0f;
             if (i == cursor)
-                draw_solid_rect(29, y - 3, 422, 29, 58, 68, 94, 210);
+                draw_solid_rect(29, y - 2, 422, 26, 58, 68, 94, 210);
             if (i == 0) {
                 static const char *langs[5] = {"English", "日本語", "简体中文", "繁體中文", "Русский"};
                 ui_draw_label(UI_L_LANGUAGE, 38, y, 280, 1);
@@ -286,7 +429,10 @@ static void ui_options_scene(void)
             } else if (i == 4) {
                 ui_draw_label(UI_L_WINDOW_OPACITY, 38, y, 300, 1);
                 ui_draw_value_number(g_window_opacity, y);
-            } else if(i==5) {
+            } else if (i == 5) {
+                const char *label = controls_label(0);
+                draw_utf8_wrapped(label, strlen(label), 38, y, 444, 1);
+            } else if(i==6) {
                 draw_utf8_wrapped(save_delete_label(0),strlen(save_delete_label(0)),38,y,444,1);
             } else {
                 ui_draw_label(UI_L_BACK, 38, y, 444, 1);
@@ -305,8 +451,9 @@ static void ui_options_scene(void)
             if (pressed & ui_ok_mask()) {
                 if (cursor == 0) delta = 1;
                 else if (cursor == 1) { g_always_dash = !g_always_dash; play_se_async(SE_UI_OK_PATH); }
-                else if (cursor == 5) { ui_confirm_delete_saves();sceCtrlPeekBufferPositive(&pad,1); }
-                else if (cursor == 6) { running = 0; play_se_async(SE_UI_CANCEL_PATH); }
+                else if (cursor == 5) { play_se_async(SE_UI_OK_PATH); ui_controls_scene(); sceCtrlPeekBufferPositive(&pad,1); pressed = 0; }
+                else if (cursor == 6) { ui_confirm_delete_saves();sceCtrlPeekBufferPositive(&pad,1); }
+                else if (cursor == 7) { running = 0; play_se_async(SE_UI_CANCEL_PATH); }
             }
             if (delta) {
                 if (cursor == 0) {

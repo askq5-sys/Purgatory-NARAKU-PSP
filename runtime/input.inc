@@ -23,6 +23,81 @@ static uint32_t read_boot_hotkeys(void)
     return seen;
 }
 
+/* Button settings (Options > Controls). Each action has one button, an
+ * index into g_button_bits; the defaults are the original layout. Confirm
+ * and Cancel / Menu cannot use L or R, which turn inventory pages. */
+enum { ACTION_CONFIRM, ACTION_CANCEL, ACTION_DASH, ACTION_COUNT };
+enum { BUTTON_CROSS, BUTTON_CIRCLE, BUTTON_TRIANGLE, BUTTON_SQUARE,
+       BUTTON_L, BUTTON_R, BUTTON_SELECT, BUTTON_START, BUTTON_COUNT };
+static const uint32_t g_button_bits[BUTTON_COUNT] = {
+    PSP_CTRL_CROSS, PSP_CTRL_CIRCLE, PSP_CTRL_TRIANGLE, PSP_CTRL_SQUARE,
+    PSP_CTRL_LTRIGGER, PSP_CTRL_RTRIGGER, PSP_CTRL_SELECT, PSP_CTRL_START
+};
+static const unsigned char g_button_defaults[ACTION_COUNT] = { BUTTON_CROSS, BUTTON_CIRCLE, BUTTON_R };
+static unsigned char g_button_map[ACTION_COUNT] = { BUTTON_CROSS, BUTTON_CIRCLE, BUTTON_R };
+
+static int button_allowed(int action, int button)
+{
+    if (button < 0 || button >= BUTTON_COUNT) return 0;
+    if (action != ACTION_DASH && (button == BUTTON_L || button == BUTTON_R)) return 0;
+    return 1;
+}
+
+/* Give action the button; an action that had it takes the old button of
+ * this one, or the first free button it may use. */
+static void button_assign(int action, int button)
+{
+    int other, old = g_button_map[action];
+    if (!button_allowed(action, button)) return;
+    for (other = 0; other < ACTION_COUNT; ++other) {
+        if (other == action || g_button_map[other] != button) continue;
+        if (button_allowed(other, old)) {
+            g_button_map[other] = (unsigned char)old;
+        } else {
+            int b, a, used;
+            for (b = 0; b < BUTTON_COUNT; ++b) {
+                if (!button_allowed(other, b) || b == button) continue;
+                for (used = 0, a = 0; a < ACTION_COUNT; ++a)
+                    if (a != other && a != action && g_button_map[a] == b) used = 1;
+                if (!used) break;
+            }
+            if (b >= BUTTON_COUNT) b = g_button_defaults[other];
+            g_button_map[other] = (unsigned char)b;
+        }
+    }
+    g_button_map[action] = (unsigned char)button;
+}
+
+/* Next allowed button for action in direction step (+1 or -1). */
+static int button_cycle(int action, int step)
+{
+    int b = g_button_map[action], i;
+    for (i = 0; i < BUTTON_COUNT; ++i) {
+        b = (b + step + BUTTON_COUNT) % BUTTON_COUNT;
+        if (button_allowed(action, b)) return b;
+    }
+    return g_button_map[action];
+}
+
+static void buttons_default(void)
+{
+    memcpy(g_button_map, g_button_defaults, sizeof(g_button_map));
+}
+
+/* Stored as button + 1 (0, as in older settings files, is the default). */
+static void buttons_from_config(const unsigned char *b)
+{
+    int a;
+    buttons_default();
+    for (a = 0; a < ACTION_COUNT; ++a)
+        if (b[a] && button_allowed(a, b[a] - 1)) g_button_map[a] = (unsigned char)(b[a] - 1);
+    for (a = 0; a < ACTION_COUNT; ++a) {
+        int other;
+        for (other = a + 1; other < ACTION_COUNT; ++other)
+            if (g_button_map[a] == g_button_map[other]) { buttons_default(); return; }
+    }
+}
+
 static void config_defaults(void)
 {
     g_language = 0;
@@ -32,6 +107,7 @@ static void config_defaults(void)
     g_window_opacity = 195;
     g_map5_key_migration_done = 1;
     g_config_valid = 0;
+    buttons_default();
 }
 
 static void save_config(void);
@@ -54,6 +130,7 @@ static int load_config(void)
         g_se_volume = b[7] <= 100 ? (int)b[7] : 75;
         g_window_opacity = b[8] >= 64 ? (int)b[8] : 195;
         g_map5_key_migration_done = b[9] ? 1 : 0;
+        if (n >= 10 + ACTION_COUNT) buttons_from_config(b + 10);
         g_config_valid = 1;
         return 1;
     }
@@ -107,6 +184,10 @@ static void save_config(void)
     b[7] = (unsigned char)g_se_volume;
     b[8] = (unsigned char)g_window_opacity;
     b[9] = (unsigned char)(g_map5_key_migration_done ? 1 : 0);
+    {
+        int a;
+        for (a = 0; a < ACTION_COUNT; ++a) b[10 + a] = (unsigned char)(g_button_map[a] + 1);
+    }
     f = fopen(CONFIG_PATH, "wb");
     if (!f) return;
     fwrite(b, 1, sizeof(b), f);
@@ -130,12 +211,17 @@ static void save_language(int lang)
 
 static uint32_t ui_ok_mask(void)
 {
-    return PSP_CTRL_CROSS;
+    return g_button_bits[g_button_map[ACTION_CONFIRM]];
 }
 
 static uint32_t ui_cancel_mask(void)
 {
-    return PSP_CTRL_CIRCLE;
+    return g_button_bits[g_button_map[ACTION_CANCEL]];
+}
+
+static uint32_t ui_dash_mask(void)
+{
+    return g_button_bits[g_button_map[ACTION_DASH]];
 }
 
 static int choose_language(int selected)

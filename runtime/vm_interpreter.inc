@@ -495,7 +495,7 @@ static int vm_execute_page(
                     SceCtrlData pad;
                     vm_render_frame(m,char_atlas,*tile_x,*tile_y,*direction_row,0,0);
                     sceCtrlPeekBufferPositive(&pad,1);
-                    g_scroll_text_y-=clamp_float(speed,1,8)*0.25f*(!no_fast&&(pad.Buttons&(PSP_CTRL_CROSS|PSP_CTRL_CIRCLE|PSP_CTRL_DOWN))?3:1);
+                    g_scroll_text_y-=clamp_float(speed,1,8)*0.25f*(!no_fast&&(pad.Buttons&(ui_ok_mask()|ui_cancel_mask()|PSP_CTRL_DOWN))?3:1);
                 }
                 g_scroll_text=NULL;g_scroll_text_len=0;
             }

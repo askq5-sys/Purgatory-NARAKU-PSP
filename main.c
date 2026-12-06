@@ -778,7 +778,7 @@ TITLE_ENTRY:
                         continue;
                     }
                     if (can_enter) {
-                        int dash_button = (pad.Buttons & PSP_CTRL_RTRIGGER) != 0;
+                        int dash_button = (pad.Buttons & ui_dash_mask()) != 0;
                         int dashing = g_always_dash ? !dash_button : dash_button;
                         target_x = nx;
                         target_y = ny;

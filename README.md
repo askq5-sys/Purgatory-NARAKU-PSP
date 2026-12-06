@@ -78,6 +78,10 @@ Its wording and layout have not undergone a complete Russian playthrough.
 | O | Open menu / cancel |
 | R | Dash |
 
+These are the defaults. Options > Controls sets the button for Confirm,
+Cancel / Menu and Dash (any face button, SELECT or START; L or R for Dash
+only, since L and R turn the inventory pages).
+
 ## Installation and builds
 
 The repository holds the runtime source and build tools, not the game data.
