@@ -178,6 +178,13 @@ installed game folder:
 python3 tools/level_audio.py GAME_DIR/assets
 ```
 
+The content warning and author cards that open a new game were drawn for
+the PC's 4:3 screen and left black bars on the PSP. `tools/widen_pictures.py`
+(also run by `build_deploy.sh`) fills 36 pixels on each side from the
+pictures' own texture, patch by patch, leaving the original untouched in
+the middle; the EBOOT places a picture widened to 480 pixels so its middle
+stays where it was.
+
 Music streams from the memory stick in 32 KB pieces and plays in 186 ms
 buffers, so a moment when the stick is busy no longer leaves a gap, and a
 track whose file stops reading (open files fail after the PSP sleeps) is

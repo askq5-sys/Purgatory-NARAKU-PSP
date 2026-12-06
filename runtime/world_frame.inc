@@ -67,6 +67,11 @@ static void draw_vm_pictures(int below_a1, int gallery)
             } else {
             x=render_round_pixel(36.0f+(float)p->x*0.5f);
             y=render_round_pixel(-20.0f+(float)p->y*0.5f);
+            /* A full-screen picture widened to the PSP's 16:9 (480 instead
+             * of 408 pixels, its sides filled in, as the opening warning and
+             * author cards) keeps its middle where the original was. */
+            if(p->origin==0 && !p->portrait && p->w==480 && p->h==312)
+                x-=36.0f*p->scale_x/100.0f;
             if(p->origin==1){x-=w*0.5f;y-=h*0.5f;}
             /* Sprite_Picture.updatePosition() rounds the final picture
              * coordinate after origin handling. */

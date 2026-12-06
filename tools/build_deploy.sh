@@ -13,7 +13,9 @@
 #
 # Audio in the game folder is compressed losslessly (tools/pack_audio.py,
 # about 4.6x smaller); already converted sounds are skipped. Its loudness
-# is then evened out through each file's gain (tools/level_audio.py).
+# is then evened out through each file's gain (tools/level_audio.py). The
+# opening warning and author cards are widened to 16:9
+# (tools/widen_pictures.py).
 # Finally every asset the EBOOT loads is written to assets/assets.pak
 # (tools/build_asset_pack.py), which the game reads instead of the folder.
 #
@@ -85,8 +87,9 @@ fi
 if python3 -c "import numpy" 2>/dev/null; then
     python3 "$ROOT_DIR/tools/pack_audio.py" "$DEST/assets"
     python3 "$ROOT_DIR/tools/level_audio.py" "$DEST/assets"
+    python3 "$ROOT_DIR/tools/widen_pictures.py" "$DEST/assets"
 else
-    echo "numpy not installed; audio conversion skipped (pip install -r requirements.txt)."
+    echo "numpy not installed; audio conversion and picture widening skipped (pip install -r requirements.txt)."
 fi
 
 # The game reads its assets from this archive (one open instead of one per
