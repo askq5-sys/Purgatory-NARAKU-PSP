@@ -26,7 +26,7 @@ Scripts that read the PC game take its folder (the one with `data/`, or
 | `restore_sprite_refs.py` | Give installed event scripts compiled without sprite references (Map055) one sprite per page again, from the PC data |
 | `build_asset_pack.py` | Write `assets/assets.pak`, every asset the EBOOT loads in one file (one open instead of one per file) |
 | `level_audio.py` | Even out the loudness of music and sound effects through each NAUD file's gain (the samples are not touched) |
-| `widen_pictures.py` | Widen the opening warning and author cards from 408 to 480 pixels (their sides filled from their own texture) so they cover the PSP screen |
+| `widen_pictures.py` | Widen the opening warning and author cards from 408 to 480 pixels, and the worm's game-over card back from stretched to its shape plus sides (filled from their own texture), so they cover the PSP screen |
 | `runtime_assets.py` | List or move asset files the EBOOT never loads |
 | `prepare_test_data.py` | Write the converter manifests the full test run reads |
 

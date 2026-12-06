@@ -17,6 +17,11 @@ author card) take the sides of their English card, so every language looks
 the same. The EBOOT draws a 480x312 picture 36 pixels further left
 (runtime/world_frame.inc), so its middle stays where it was.
 
+Game-over cards were squeezed from the PC's 4:3 picture into 480x272, so
+they looked stretched sideways; those listed in FIT are brought back to
+their shape (356x272) and widened the same way, 62 pixels each side (the
+last texel of the texture, never drawn, marks them as done).
+
 The result is the same every run (a fixed random seed); widened pictures
 are left as they are.
 Usage: python3 tools/widen_pictures.py GAME/assets
@@ -49,11 +54,21 @@ def read_p44(path: Path):
     return magic, rgb
 
 
-def write_p44(path: Path, magic: bytes, rgb: np.ndarray) -> None:
+WIDE_MARK = 0x0A5A          # in the texture's last texel, never drawn
+
+
+def is_marked(path: Path) -> bool:
+    data = path.read_bytes()
+    return len(data) >= 8 + 512 * 512 * 2 and struct.unpack_from('<H', data, 8 + (512 * 512 - 1) * 2)[0] == WIDE_MARK
+
+
+def write_p44(path: Path, magic: bytes, rgb: np.ndarray, mark: bool = False) -> None:
     q = rgb.astype(np.uint16) >> 4
     v = q[..., 0] | (q[..., 1] << 4) | (q[..., 2] << 8) | (15 << 12)
     buf = np.zeros((512, 512), np.uint16)
     buf[:rgb.shape[0], :rgb.shape[1]] = v
+    if mark:
+        buf[511, 511] = WIDE_MARK
     path.write_bytes(struct.pack('<4sHH', magic, rgb.shape[1], rgb.shape[0]) + buf.astype('<u2').tobytes())
 
 
@@ -73,19 +88,19 @@ def _cut_path(err: np.ndarray) -> np.ndarray:
     return path
 
 
-def quilt_sides(src: np.ndarray, exclude, seed: int = 7) -> np.ndarray:
+def quilt_sides(src: np.ndarray, exclude, seed: int = 7, side: int = SIDE) -> np.ndarray:
     rng = np.random.default_rng(seed)
     a = src.astype(float)
     h, w, _ = a.shape
-    W = w + 2 * SIDE
+    W = w + 2 * side
     out = np.zeros((h, W, 3))
     known = np.zeros((h, W), bool)
-    out[:, SIDE:SIDE + w] = a
-    known[:, SIDE:SIDE + w] = True
+    out[:, side:side + w] = a
+    known[:, side:side + w] = True
     # The original is kept except its outermost EDGE_FREE columns, where
     # the joins may wander so the old edge is no straight line.
     fixed = np.zeros((h, W), bool)
-    fixed[:, SIDE + EDGE_FREE:SIDE + w - EDGE_FREE] = True
+    fixed[:, side + EDGE_FREE:side + w - EDGE_FREE] = True
     x0, y0, x1, y1 = exclude
     cands = [(y, x) for y in range(0, h - PATCH, 3) for x in range(0, w - PATCH, 3)
              if not (x < x1 and x + PATCH > x0 and y < y1 and y + PATCH > y0)]
@@ -131,7 +146,7 @@ def quilt_sides(src: np.ndarray, exclude, seed: int = 7) -> np.ndarray:
     for ty in range(0, h, step):
         ty = min(ty, h - PATCH)
         r = int(rng.integers(0, EDGE_FREE + 1))
-        tx = SIDE - step + r
+        tx = side - step + r
         while True:
             place(ty, max(tx, 0))
             if tx <= 0:
@@ -140,16 +155,16 @@ def quilt_sides(src: np.ndarray, exclude, seed: int = 7) -> np.ndarray:
     for ty in range(0, h, step):
         ty = min(ty, h - PATCH)
         r = int(rng.integers(0, EDGE_FREE + 1))
-        tx = SIDE + w - OVERLAP - r
+        tx = side + w - OVERLAP - r
         while True:
             place(ty, min(tx, W - PATCH))
             if tx + PATCH >= W:
                 break
             tx += step
-    return _smooth_seams(out, a)
+    return _smooth_seams(out, a, side)
 
 
-def _smooth_seams(o: np.ndarray, src: np.ndarray, sigma: float = 4.0, reach: float = 12.0) -> np.ndarray:
+def _smooth_seams(o: np.ndarray, src: np.ndarray, side: int = SIDE, sigma: float = 4.0, reach: float = 12.0) -> np.ndarray:
     """Make each new side meet the kept picture without a step: the
     difference between the kept edge (three columns averaged) and the column
     next to it, lightly smoothed down the column, is added outside and fades
@@ -160,7 +175,7 @@ def _smooth_seams(o: np.ndarray, src: np.ndarray, sigma: float = 4.0, reach: flo
     k = np.exp(-0.5 * ((ys[:, None] - ys[None, :]) / sigma) ** 2)
     k /= k.sum(1, keepdims=True)
     s = src.astype(float)
-    lo, hi = SIDE + EDGE_FREE, SIDE + w - EDGE_FREE      # the kept part
+    lo, hi = side + EDGE_FREE, side + w - EDGE_FREE      # the kept part
     for edge, first, xs in ((s[:, EDGE_FREE:EDGE_FREE + 3].mean(1), o[:, lo - 1], range(lo - 1, -1, -1)),
                             (s[:, w - EDGE_FREE - 3:w - EDGE_FREE].mean(1), o[:, hi], range(hi, W))):
         step = k @ (edge - first)
@@ -170,8 +185,31 @@ def _smooth_seams(o: np.ndarray, src: np.ndarray, sigma: float = 4.0, reach: flo
     return np.clip(np.rint(o), 0, 255).astype(np.uint8)
 
 
+# Game-over cards stored squeezed into 480x272 from the PC's 4:3 picture
+# (stretched sideways by a third): picture -> text box, in the unstretched
+# 356x272 picture, to keep out of the patches.
+FIT = {
+    90: (215, 0, 356, 40),
+}
+FIT_W = 356
+FIT_SIDE = (WIDE_W - FIT_W) // 2
+
+
 def widen(assets: Path, report=print) -> int:
     done = 0
+    for rid, exclude in FIT.items():
+        path = assets / f'pic_{rid:03d}.p44'
+        if not path.exists() or is_marked(path):
+            continue
+        magic, rgb = read_p44(path)
+        if rgb.shape != (272, WIDE_W, 3):
+            report(f'  {path.name}: unexpected size {rgb.shape[1]}x{rgb.shape[0]}, skipped')
+            continue
+        from PIL import Image
+        narrow = np.asarray(Image.fromarray(rgb).resize((FIT_W, 272), Image.LANCZOS))
+        narrow = (narrow >> 4) * 17
+        write_p44(path, magic, quilt_sides(narrow, exclude, side=FIT_SIDE), mark=True)
+        done += 1
     for base, (exclude, same) in GROUPS.items():
         path = assets / f'pic_{base:03d}.p44'
         if not path.exists():
