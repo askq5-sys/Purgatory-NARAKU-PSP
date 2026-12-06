@@ -1,6 +1,10 @@
 /* Script VM: commands, move routes, transfers.
  * Part of main.c: included there in order, not a standalone unit. */
 
+/* Set when a picture left out is followed by a blank text that only waits
+ * for a press while it is shown: that text is skipped too. */
+static int g_vm_skip_text_gate;
+
 static void fade_game_world(
     const MapState *m, void *char_atlas,
     float player_x, float player_y,
@@ -415,6 +419,14 @@ static int vm_execute_page(
                 q += sl[i] + ml[i];
             }
             p = q;
+            if (g_vm_skip_text_gate) {
+                g_vm_skip_text_gate = 0;
+                if (!vm_text_has_visible_content(speaker, speaker_len) &&
+                    !vm_text_has_visible_content(message, message_len)) {
+                    g_runtime_message_transparent = 0; g_runtime_message_background = 0;
+                    continue;
+                }
+            }
             /* Read the next pictures while the player reads this message. */
             {
                 int upcoming[2];
@@ -760,10 +772,16 @@ static int vm_execute_page(
             if (rid >= 9 && rid <= 12 && m && m->id == 2) {
                 /* The controls sign: its card (one picture per language)
                  * becomes a question; the rest of the page only fades the
-                 * card in and out. (Map114 shows the card within a longer
-                 * sequence and keeps it.) */
+                 * card in and out. */
                 vm_ask_controls(m, char_atlas, *tile_x, *tile_y, *direction_row);
                 goto vm_done;
+            }
+            if (rid >= 9 && rid <= 12 && m && m->id == 114) {
+                /* The same card of the default buttons in Map114's series
+                 * of cards is left out, with the blank text that waits
+                 * for a press while it is shown. */
+                g_vm_skip_text_gate = 1;
+                continue;
             }
             picture_show(id,rid,origin,x,y,zx,zy,alpha);
             slot=picture_slot(id);if(slot && slot->number) slot->blend=blend;
@@ -787,6 +805,10 @@ static int vm_execute_page(
             if (rid >= 9 && rid <= 12 && m && m->id == 2) {
                 vm_ask_controls(m, char_atlas, *tile_x, *tile_y, *direction_row);
                 goto vm_done;
+            }
+            if (rid >= 9 && rid <= 12 && m && m->id == 114) {
+                g_vm_skip_text_gate = 1;
+                continue;
             }
             picture_show(id,rid,origin,x,y,zx,zy,alpha);
         } else if (op == VM_OP_MOVE_PICTURE) {
