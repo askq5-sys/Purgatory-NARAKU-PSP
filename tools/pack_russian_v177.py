@@ -34,7 +34,9 @@ def pack():
  canvas=Image.new('L',(512,512));draw=ImageDraw.Draw(canvas);font=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',18)
  for slot,cp in enumerate(missing):
   x=(slot%21)*24;y=(slot//21)*28;adv=min(24,max(12,int(font.getlength(chr(cp))+1)))
-  draw.text((x,y),chr(cp),font=font,fill=255)
+  # 4 pixels down: the baseline of the Latin glyphs (row 20 of the cell),
+  # so digits and punctuation sit on the same line as Russian letters.
+  draw.text((x,y+4),chr(cp),font=font,fill=255)
   recs.append(struct.pack('<IBHB',cp,7,slot,adv))
  recs.sort(key=lambda r:struct.unpack_from('<I',r)[0]);header=bytearray(old[:12]);struct.pack_into('<H',header,4,len(recs));header[6]=8
  (R/'assets/font_map.bin').write_bytes(header+b''.join(recs));(R/'assets/font_page7.t8').write_bytes(canvas.tobytes())
