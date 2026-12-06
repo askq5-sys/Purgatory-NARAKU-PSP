@@ -152,6 +152,7 @@ static void pcm_reader_close(PcmReader *reader);
 
 #define NAUD_STREAM_MIN_FRAMES (44100u * 10u)
 #define NAUD_STREAM_BUFFER (32 * 1024)
+#define NAUD_SHORT_MAX_BYTES (1024 * 1024)
 
 /* Opens the stream's file again at the next block after a read failed;
  * the buffer set with setvbuf belongs to the old file and goes with it. */
@@ -224,6 +225,25 @@ static int pcm_reader_open_naud(PcmReader *reader, const char *path)
          * stream continues at the first block whatever was read ahead. */
         if (reader->naud_io && (setvbuf(f, (char *)reader->naud_io, _IOFBF, NAUD_STREAM_BUFFER) != 0 ||
                                 fseek(f, NAUD_HEADER_BYTES, SEEK_SET) != 0)) {
+            pcm_reader_close(reader);
+            return 0;
+        }
+    } else {
+        /* A sound effect is read whole on its first block: a buffer the
+         * size of the file. Read block by block, each block was a read on
+         * the memory stick while the sound played (the asset pack reads
+         * without a stdio buffer), and a read held up by another one left
+         * a gap: a crackle. */
+        long size = 0;
+        if (fseek(f, 0, SEEK_END) == 0) size = ftell(f);
+        if (size > NAUD_HEADER_BYTES && size <= NAUD_SHORT_MAX_BYTES) {
+            reader->naud_io = (uint8_t *)malloc((size_t)size);
+            if (reader->naud_io && setvbuf(f, (char *)reader->naud_io, _IOFBF, (size_t)size) != 0) {
+                free(reader->naud_io);
+                reader->naud_io = NULL;
+            }
+        }
+        if (fseek(f, NAUD_HEADER_BYTES, SEEK_SET) != 0) {
             pcm_reader_close(reader);
             return 0;
         }
