@@ -161,8 +161,9 @@ The original tracks were mastered at very different levels (the quietest
 music about 25 dB below the loudest; the title theme seemed silent on a PSP
 speaker). `tools/level_audio.py`, which `build_deploy.sh` runs after the
 conversion, measures each file's loudness (EBU R128 style) and sets the gain
-in its header: music to -20 LUFS, sound effects half way to -16 LUFS so quiet
-ones such as footsteps stay quieter, never above -1 dBFS. Only the header
+in its header: music to -20 LUFS (8 dB more for music that is all bass,
+which the ear hears much quieter), sound effects half way to -16 LUFS so
+quiet ones such as footsteps stay quieter, never above -1 dBFS. Only the header
 changes; volume copies keep their step relative to their file. For an
 installed game folder:
 

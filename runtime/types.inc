@@ -32,6 +32,8 @@ typedef struct {
 typedef struct {
     char path[192];
     int generation;
+    int ui_slot;                  /* menu sound: index in g_se_ui_paths, or -1 */
+    int ui_generation;
     size_t max_bytes;
     size_t fade_bytes;
 #ifdef NARAKU_PERF_HUD

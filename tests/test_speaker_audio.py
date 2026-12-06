@@ -74,7 +74,9 @@ with tempfile.TemporaryDirectory() as td:
     assert S.make(d, report=lambda *_: None) == 1
     spk = d / 'bgm_title_spk.nau'
     assert spk.exists() and not (d / 'bgm_exact_1003_spk.nau').exists()
-    assert gain(spk) == gain(d / 'bgm_title.nau')
+    # The speaker file has the plain levelled gain; the original is raised
+    # further for headphones (level_audio.BASS_ONLY_DB).
+    assert gain(d / 'bgm_title.nau') > gain(spk) * 2.3
     with tempfile.TemporaryDirectory() as wd:
         exe = P.build_driver(Path(wd))
         orig = L.samples_at_unity(exe, d / 'bgm_title.nau', Path(wd))
@@ -82,7 +84,7 @@ with tempfile.TemporaryDirectory() as td:
     g = gain(spk) / 4096
     assert len(mix) == len(orig)
     assert abs(S.speaker_loudness(mix, g) - S.SPEAKER_TARGET_LUFS) < 0.3
-    assert S.speaker_loudness(orig, g) < S.SPEAKER_QUIET_LUFS
+    assert L.bass_only(orig)
     assert np.abs(mix.astype(np.int64)).max() * g <= 32768 * 10 ** (L.CEILING_DB / 20) + 1
     # The original part is still there, unchanged in level.
     f = np.fft.rfftfreq(len(mix), 1 / RATE)
@@ -105,12 +107,12 @@ with tempfile.TemporaryDirectory() as td:
         out = subprocess.run([str(exe), str(d / name), str(speaker)], check=True,
                              capture_output=True, text=True).stdout.split()
         return int(out[0]), out[1], [int(v) for v in out[3:]]
-    g_title, g_low = gain(d / 'bgm_title.nau'), gain(d / 'bgm_low.nau')
+    g_title, g_low, g_spk = gain(d / 'bgm_title.nau'), gain(d / 'bgm_low.nau'), gain(spk)
     assert run('bgm_title.pcm', 0)[:2] == (g_title, 'bgm_title.nau')
-    assert run('bgm_title.pcm', 1)[:2] == (g_title, 'bgm_title_spk.nau')
+    assert run('bgm_title.pcm', 1)[:2] == (g_spk, 'bgm_title_spk.nau')
     assert run('bgm_title.pcm', 1)[2] != run('bgm_title.pcm', 0)[2]
     assert run('bgm_low.pcm', 0)[:2] == ((g_low * g_title + 2048) >> 12, 'bgm_title.nau')
-    assert run('bgm_low.pcm', 1)[:2] == ((g_low * g_title + 2048) >> 12, 'bgm_title_spk.nau')
+    assert run('bgm_low.pcm', 1)[:2] == ((g_low * g_spk + 2048) >> 12, 'bgm_title_spk.nau')
     assert run('bgm_exact_1003.pcm', 1)[1] == 'bgm_exact_1003.nau'
 print('PASS: bass-only music gets a speaker version with exact overtones at the target loudness and the '
-      "track's gain; the EBOOT plays it only without headphones, also through an alias")
+      'plain levelled gain; the EBOOT plays it only without headphones, also through an alias')

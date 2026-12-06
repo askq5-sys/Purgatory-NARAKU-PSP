@@ -7,7 +7,7 @@
 
 /* Music plays in buffers of BGM_FRAMES (186 ms): the next buffer is read
  * while one plays, so a read may take that long before it leaves a gap.
- * Sound effects keep the shorter AUDIO_FRAMES buffers. */
+ * Sound effects use shorter SE_FRAMES buffers (below). */
 #define BGM_FRAMES (AUDIO_FRAMES * 2)
 #define BGM_BYTES (BGM_FRAMES * 2 * (int)sizeof(int16_t))
 
@@ -40,77 +40,6 @@ static volatile unsigned int g_perf_bgm_read_max, g_perf_bgm_late;
 #define PERF_BGM_READ_END() do { } while (0)
 #endif
 
-#ifdef NARAKU_DIAG_LOG
-/* Diagnostic builds compare the decoded music with the raw .pcm of the same
- * track when the memory stick still has it, so a log tells a decoding error
- * (samples differ) from a playback problem (samples equal). */
-typedef struct {
-    FILE *f;
-    unsigned int bytes, samples_differ, max_diff, first_at;
-    char name[40];
-} BgmCheck;
-static int16_t g_bgm_check_buffer[BGM_FRAMES * 2];
-
-static void bgm_check_close(BgmCheck *c)
-{
-    if (!c->f) return;
-    if (c->samples_differ)
-        DIAG_LOG("music check %s: %u bytes compared, %u samples differ (max %u, first at byte %u)",
-                 c->name, c->bytes, c->samples_differ, c->max_diff, c->first_at);
-    else
-        DIAG_LOG("music check %s: %u bytes compared, all equal to the .pcm", c->name, c->bytes);
-    fclose(c->f);
-    memset(c, 0, sizeof(*c));
-}
-
-static void bgm_check_open(BgmCheck *c, const char *path, const PcmReader *reader)
-{
-    const char *slash = strrchr(path, '/');
-    memset(c, 0, sizeof(*c));
-    if (!reader->naud) return;
-    c->f = fopen(path, "rb");
-    {
-        const char *name = slash ? slash + 1 : path;
-        size_t n = strlen(name);
-        if (n >= sizeof(c->name)) n = sizeof(c->name) - 1;
-        memcpy(c->name, name, n);
-    }
-    if (!c->f) DIAG_LOG("music check %s: no .pcm on the memory stick to compare with", c->name);
-}
-
-static void bgm_check_data(BgmCheck *c, const int16_t *played, size_t bytes)
-{
-    size_t got, i;
-    if (!c->f || !bytes) return;
-    got = fread(g_bgm_check_buffer, 1, bytes, c->f);
-    for (i = 0; i < got / 2; ++i) {
-        int d = played[i] - g_bgm_check_buffer[i];
-        if (d < 0) d = -d;
-        if (d) {
-            if (!c->samples_differ) {
-                c->first_at = c->bytes + (unsigned int)(i * 2);
-                DIAG_LOG("music check %s: first difference at byte %u: played %d, .pcm %d",
-                         c->name, c->first_at, played[i], g_bgm_check_buffer[i]);
-            }
-            ++c->samples_differ;
-            if ((unsigned int)d > c->max_diff) c->max_diff = (unsigned int)d;
-        }
-    }
-    c->bytes += (unsigned int)got;
-    if (got < bytes) {
-        DIAG_LOG("music check %s: .pcm ended at byte %u, the music did not", c->name, c->bytes);
-        bgm_check_close(c);
-    }
-}
-
-static void bgm_check_rewind(BgmCheck *c)
-{
-    if (c->f && fseek(c->f, 0, SEEK_SET) != 0) bgm_check_close(c);
-}
-#define BGM_CHECK(stmt) stmt
-#else
-#define BGM_CHECK(stmt) ((void)0)
-#endif
 
 static int bgm_thread(SceSize args, void *argp)
 {
@@ -120,10 +49,9 @@ static int bgm_thread(SceSize args, void *argp)
     int16_t *buffer;
     int seen_generation = -1;
     int fade_stopped = 0;
+    int speaker = 0;
 #ifdef NARAKU_DIAG_LOG
     int diag_first_reads = 0;
-    BgmCheck check;
-    memset(&check, 0, sizeof(check));
 #endif
 
     (void)args;
@@ -145,16 +73,17 @@ static int bgm_thread(SceSize args, void *argp)
         if (seen_generation != g_bgm_generation) {
             char path[192];
             if (reader_open) { pcm_reader_close(&reader); reader_open = 0; }
-            BGM_CHECK(bgm_check_close(&check));
             strncpy(path, g_bgm_path, sizeof(path) - 1);
             path[sizeof(path) - 1] = '\0';
             seen_generation = g_bgm_generation;
             fade_stopped = 0;
             if (path[0]) {
-                /* Chosen when a track starts: headphones in or out. */
-                reader_open = pcm_reader_open_for(&reader, path, !sceHprmIsHeadphoneExist());
+                /* The speaker version of a track, if it has one, plays
+                 * without headphones; checked again each time it loops. */
+                speaker = !sceHprmIsHeadphoneExist();
+                reader_open = pcm_reader_open_for(&reader, path, speaker);
                 if (!reader_open) DIAG_LOG("music could not be opened: %s", path);
-                else BGM_CHECK(bgm_check_open(&check, path, &reader));
+                else DIAG_LOG("music for the %s: %s", speaker ? "speaker" : "headphones", reader.naud_path);
 #ifdef NARAKU_DIAG_LOG
                 diag_first_reads = reader_open ? 2 : 0;
 #endif
@@ -169,17 +98,30 @@ static int bgm_thread(SceSize args, void *argp)
         {
             PERF_BGM_READ_BEGIN();
             size_t got = pcm_reader_read(&reader, buffer, BGM_BYTES);
-            BGM_CHECK(bgm_check_data(&check, buffer, got));
             if (got < BGM_BYTES) {
                 if (pcm_reader_finished(&reader)) {
                     size_t more = 0;
-                    if (pcm_reader_rewind(&reader)) {
-                        more = pcm_reader_read(&reader, (uint8_t *)buffer + got, BGM_BYTES - got);
-                        BGM_CHECK((bgm_check_rewind(&check),
-                                   bgm_check_data(&check, (int16_t *)((uint8_t *)buffer + got), more)));
+                    int now_speaker = !sceHprmIsHeadphoneExist();
+                    int again;
+                    if (now_speaker != speaker) {
+                        /* Headphones went in or out: start over with the
+                         * other version (the same file if there is one). */
+                        char path[192];
+                        strncpy(path, g_bgm_path, sizeof(path) - 1);
+                        path[sizeof(path) - 1] = '\0';
+                        pcm_reader_close(&reader);
+                        speaker = now_speaker;
+                        again = path[0] && seen_generation == g_bgm_generation &&
+                                pcm_reader_open_for(&reader, path, speaker);
+                        reader_open = again;
+                        if (again) DIAG_LOG("music for the %s: %s", speaker ? "speaker" : "headphones", reader.naud_path);
+                    } else {
+                        again = pcm_reader_rewind(&reader);
                     }
+                    if (again)
+                        more = pcm_reader_read(&reader, (uint8_t *)buffer + got, BGM_BYTES - got);
 #ifdef NARAKU_DIAG_LOG
-                    else DIAG_LOG("music could not start over: %s", check.name);
+                    else DIAG_LOG("music could not start over: %s", g_bgm_path);
 #endif
                     got += more;
                 }
@@ -224,7 +166,6 @@ static int bgm_thread(SceSize args, void *argp)
         }
     }
 
-    BGM_CHECK(bgm_check_close(&check));
     if (reader_open) pcm_reader_close(&reader);
     free(buffer);
     sceAudioChRelease(channel);
@@ -240,9 +181,40 @@ static void start_bgm(void)
     if (thid >= 0) sceKernelStartThread(thid, 0, NULL);
 }
 
+/* Sound effects play in SE_FRAMES buffers (46 ms): a sound that is cut
+ * off (stop, or the same menu sound played again) ends within that time. */
+#define SE_FRAMES 2048
+#define SE_BYTES (SE_FRAMES * 2 * (int)sizeof(int16_t))
+#define SE_CUT_FRAMES 256         /* a cut sound fades out over 6 ms */
+
+/* Menu sounds (se_ui_*) play like the original's system sounds: playing one
+ * again stops the copy still sounding, so quick cursor moves do not pile up
+ * into a stutter of overlapping clicks. */
+#define SE_UI_SLOTS 8
+static char g_se_ui_paths[SE_UI_SLOTS][64];
+static volatile int g_se_ui_generation[SE_UI_SLOTS];
+
+static int se_ui_slot(const char *path)
+{
+    const char *name = strrchr(path, '/');
+    int i;
+    name = name ? name + 1 : path;
+    if (strncmp(name, "se_ui_", 6) != 0 || strlen(name) >= sizeof(g_se_ui_paths[0])) return -1;
+    for (i = 0; i < SE_UI_SLOTS; ++i) {
+        if (!g_se_ui_paths[i][0]) strcpy(g_se_ui_paths[i], name);
+        if (!strcmp(g_se_ui_paths[i], name)) return i;
+    }
+    return -1;
+}
+
+static int se_cut(const SeJob *job)
+{
+    return g_audio_stop || job->generation != g_se_generation ||
+           (job->ui_slot >= 0 && job->ui_generation != g_se_ui_generation[job->ui_slot]);
+}
+
 static int se_thread(SceSize args, void *argp)
 {
-    int generation;
     SeJob *job;
     PcmReader reader;
     int channel;
@@ -251,7 +223,6 @@ static int se_thread(SceSize args, void *argp)
 
     if (args < sizeof(SeJob) || !argp) sceKernelExitDeleteThread(0);
     job = (SeJob *)argp;
-    generation = job->generation;
     memset(&reader, 0, sizeof(reader));
     if (!pcm_reader_open(&reader, job->path)) {
         PERF_COUNT(g_perf_se_lost);
@@ -260,7 +231,7 @@ static int se_thread(SceSize args, void *argp)
     }
 
     channel = sceAudioChReserve(
-        PSP_AUDIO_NEXT_CHANNEL, AUDIO_FRAMES, PSP_AUDIO_FORMAT_STEREO
+        PSP_AUDIO_NEXT_CHANNEL, SE_FRAMES, PSP_AUDIO_FORMAT_STEREO
     );
     if (channel < 0) {
         PERF_COUNT(g_perf_se_lost);
@@ -269,25 +240,38 @@ static int se_thread(SceSize args, void *argp)
         sceKernelExitDeleteThread(0);
     }
 
-    buffer = (int16_t *)memalign(64, AUDIO_BYTES);
+    buffer = (int16_t *)memalign(64, SE_BYTES);
     if (!buffer) {
         sceAudioChRelease(channel);
         pcm_reader_close(&reader);
         sceKernelExitDeleteThread(0);
     }
 
-    while (!g_audio_stop && generation == g_se_generation) {
-        size_t request_bytes = AUDIO_BYTES;
+    for (;;) {
+        size_t request_bytes = SE_BYTES;
+        int cut = se_cut(job);
         size_t got;
         if (job->max_bytes) {
             if (bytes_played >= job->max_bytes) break;
             if (request_bytes > job->max_bytes - bytes_played)
                 request_bytes = job->max_bytes - bytes_played;
         }
+        if (cut && !bytes_played) break;
         got = pcm_reader_read(&reader, buffer, request_bytes);
         if (got == 0) break;
-        if (got < AUDIO_BYTES)
-            memset((uint8_t *)buffer + got, 0, AUDIO_BYTES - got);
+        if (cut) {
+            /* Fade out instead of stopping on a non-zero sample (a click). */
+            size_t frames = got / 4, i;
+            if (frames > SE_CUT_FRAMES) frames = SE_CUT_FRAMES;
+            for (i = 0; i < frames; ++i) {
+                int k = (int)(SE_CUT_FRAMES - i);
+                buffer[2 * i] = (int16_t)(buffer[2 * i] * k / SE_CUT_FRAMES);
+                buffer[2 * i + 1] = (int16_t)(buffer[2 * i + 1] * k / SE_CUT_FRAMES);
+            }
+            got = frames * 4;
+        }
+        if (got < SE_BYTES)
+            memset((uint8_t *)buffer + got, 0, SE_BYTES - got);
         if (job->fade_bytes && job->max_bytes) {
             size_t fade_start = job->max_bytes > job->fade_bytes
                 ? job->max_bytes - job->fade_bytes : 0;
@@ -316,9 +300,16 @@ static int se_thread(SceSize args, void *argp)
             sceAudioOutputBlocking(channel, vol, buffer);
         }
         bytes_played += got;
-        if (got < request_bytes || got < AUDIO_BYTES) break;
+        if (cut || got < request_bytes || got < SE_BYTES) break;
     }
 
+    /* The last buffer is still playing when the output call returns: let it
+     * finish, or releasing the channel cuts its end off. */
+    {
+        int waits = 0;
+        while (sceAudioGetChannelRestLen(channel) > 0 && ++waits < 40)
+            sceKernelDelayThread(5000);
+    }
     free(buffer);
     sceAudioChRelease(channel);
     pcm_reader_close(&reader);
@@ -333,6 +324,8 @@ static void play_se_async_limited(const char *path, size_t max_bytes, size_t fad
 
     memset(&job, 0, sizeof(job));
     job.generation = g_se_generation;
+    job.ui_slot = se_ui_slot(path);
+    if (job.ui_slot >= 0) job.ui_generation = ++g_se_ui_generation[job.ui_slot];
     strncpy(job.path, path, sizeof(job.path) - 1);
     job.max_bytes = max_bytes;
     job.fade_bytes = fade_bytes;

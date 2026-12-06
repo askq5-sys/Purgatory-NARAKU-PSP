@@ -16,6 +16,11 @@ rewrites that gain in the header; the samples stay as they are.
   never raises a sound by more than the MAX_BOOST of its kind.
 * Aliases (a quieter copy of another file) keep their own gain on top of
   the levelled file, so the original volume steps between them stay.
+* Music that is all bass (its sound above SPEAKER_HZ more than
+  BASS_ONLY_SHARE_DB below the whole) is aimed BASS_ONLY_DB higher: the ear
+  is far less sensitive to low notes at a quiet volume than the K-weighting
+  assumes, and such a track sounded like a tenth of the others even in
+  headphones. tools/speaker_audio.py gives it a version for the speaker.
 
 The gain is computed from the samples alone, so running this again changes
 nothing. Usage: python3 tools/level_audio.py GAME/assets [--check]
@@ -45,6 +50,11 @@ LEVELS = {
 }
 
 
+SPEAKER_HZ = 400.0
+BASS_ONLY_SHARE_DB = -20.0
+BASS_ONLY_DB = 8.0
+
+
 def kind_of(name: str):
     if name.endswith('_spk.nau'):
         return None             # speaker versions keep their track's gain
@@ -72,6 +82,24 @@ def loudness(samples: np.ndarray) -> float:
         return -99.0
     gated = power[10 * np.log10(power) > 10 * np.log10(power.mean()) - 10]
     return -0.691 + 10 * np.log10(gated.mean())
+
+
+def highpass(x: np.ndarray, hz: float) -> np.ndarray:
+    """Steep high pass (24 dB per octave below hz), along the first axis."""
+    f = np.fft.rfftfreq(len(x), 1.0 / RATE)
+    r = (f / hz) ** 4
+    resp = r / (1.0 + r)
+    if x.ndim > 1:
+        resp = resp[:, None]
+    return np.fft.irfft(np.fft.rfft(x, axis=0) * resp, len(x), axis=0)
+
+
+def bass_only(samples: np.ndarray, lufs: float | None = None) -> bool:
+    """True when the frames have almost nothing a PSP speaker can play."""
+    if lufs is None:
+        lufs = loudness(samples)
+    high = loudness(highpass(samples.astype(np.float64), SPEAKER_HZ))
+    return high - lufs < BASS_ONLY_SHARE_DB
 
 
 def level_gain(kind: str, lufs: float, peak: int) -> int:
@@ -104,7 +132,8 @@ def level(assets: Path, check: bool = False, report=print) -> int:
             samples = samples_at_unity(exe, nau, work)
             peak = int(np.abs(samples.astype(np.int32)).max(initial=0))
             lufs = loudness(samples)
-            gain = level_gain(kind, lufs, peak)
+            aim = lufs - BASS_ONLY_DB if kind == 'bgm' and bass_only(samples, lufs) else lufs
+            gain = level_gain(kind, aim, peak)
             with nau.open('rb') as f:
                 old = struct.unpack('<H', f.read(16)[12:14])[0]
             if gain == old:

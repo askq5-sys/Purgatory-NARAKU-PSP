@@ -33,6 +33,8 @@ with tempfile.TemporaryDirectory() as td:
     write(d / 'bgm_exact_1001.pcm', loud * 0.05)                   # about 26 dB quieter
     write(d / 'bgm_exact_1002.pcm', np.clip((loud.astype(np.int64) * 2048 + 2048) >> 12, -32768, 32767))
     write(d / 'se_exact_1000.pcm', loud[:30000] * 0.02)
+    bass = np.sin(t * 2 * np.pi * 70 / 44100) * (0.6 + 0.4 * np.sin(t * 0.0003)) * 3000
+    write(d / 'bgm_exact_1004.pcm', np.stack([bass, bass], axis=1))
     P.convert(d, report=lambda *_: None)
     assert (d / 'bgm_exact_1002.nau').read_bytes()[14] & 1, 'half-volume copy is an alias'
     alias_before = (d / 'bgm_exact_1002.nau').read_bytes()
@@ -52,6 +54,11 @@ with tempfile.TemporaryDirectory() as td:
     for name, g in (('bgm_exact_1000', g_loud), ('bgm_exact_1001', g_quiet)):
         peak = np.abs(P.load(d / (name + '.pcm')).astype(np.int64)).max()
         assert peak * g / 4096 <= 32768 * 10 ** (L.CEILING_DB / 20) + 1, name
+    # Music that is all bass aims BASS_ONLY_DB higher; the tone does not.
+    bass_lufs = L.loudness(P.load(d / 'bgm_exact_1004.pcm'))
+    assert L.bass_only(P.load(d / 'bgm_exact_1004.pcm')) and not L.bass_only(P.load(d / 'bgm_exact_1000.pcm'))
+    bass_db = 20 * np.log10(gain(d / 'bgm_exact_1004.nau') / 4096)
+    assert abs(bass_lufs + bass_db - (L.LEVELS['bgm'][0] + L.BASS_ONLY_DB)) < 0.1, (bass_lufs, bass_db)
     # Sound effects move half way to their target.
     se_lufs = L.loudness(P.load(d / 'se_exact_1000.pcm'))
     se_db = 20 * np.log10(gain(d / 'se_exact_1000.nau') / 4096)
@@ -61,5 +68,5 @@ with tempfile.TemporaryDirectory() as td:
     assert (d / 'bgm_exact_1002.nau').read_bytes() == alias_before
     assert L.level(d, report=lambda *_: None) == 0, 'a second run changes nothing'
     assert L.level(d, check=True, report=lambda *_: None) == 0
-print('PASS: audio levelling sets the NAUD gain so music meets one loudness and sound effects move half way, '
-      'without clipping; aliases keep their step and a second run changes nothing')
+print('PASS: audio levelling sets the NAUD gain so music meets one loudness (all-bass music a little higher) '
+      'and sound effects move half way, without clipping; aliases keep their step and a second run changes nothing')

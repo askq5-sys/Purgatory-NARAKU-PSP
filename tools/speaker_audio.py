@@ -14,13 +14,12 @@ EBOOT plays the original file (runtime/compressed_assets.h).
   BASS_MAX_HZ moves to exactly n times its frequency, so nothing new is
   added between the harmonics (no distortion products).
 * Their level is set so the track sounds on the speaker (above 400 Hz) as
-  loud as SPEAKER_TARGET_LUFS, near the other tracks; the file keeps the
-  gain of the original, and no sample goes over -1 dBFS.
-* A track is treated when its sound above 400 Hz is quieter than
-  SPEAKER_QUIET_LUFS after its gain.
+  loud as SPEAKER_TARGET_LUFS, near the other tracks. The file's gain is
+  the plain levelled one (tools/level_audio.py raises an all-bass original
+  further for headphones), and no sample goes over -1 dBFS.
+* A track is treated when level_audio.bass_only() says it is all bass.
 
-Run after tools/level_audio.py: it reads the levelled gains. A file that is
-up to date (newer than its original) is skipped.
+A file that is up to date (newer than its original) is skipped.
 Usage: python3 tools/speaker_audio.py GAME/assets [--check]
 """
 from __future__ import annotations
@@ -36,27 +35,16 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pack_audio  # noqa: E402
-from level_audio import CEILING_DB, GAIN_ONE, RATE, loudness, samples_at_unity  # noqa: E402
+from level_audio import (CEILING_DB, GAIN_ONE, RATE, SPEAKER_HZ, bass_only, highpass,  # noqa: E402
+                         level_gain, loudness, samples_at_unity)
 
 SUFFIX = '_spk'
 BASS_MAX_HZ = 300.0
-SPEAKER_HZ = 400.0
 OVERTONES = (3, 4, 5, 6, 7, 8)
 OVERTONE_WEIGHTS = (1.0, 0.8, 0.6, 0.45, 0.35, 0.25)
 SPEAKER_TARGET_LUFS = -27.0
-SPEAKER_QUIET_LUFS = -40.0
 FFT_SIZE = 8192
 HOP = 1024
-
-
-def highpass(x: np.ndarray, hz: float) -> np.ndarray:
-    """Steep high pass (24 dB per octave below hz), along the first axis."""
-    f = np.fft.rfftfreq(len(x), 1.0 / RATE)
-    r = (f / hz) ** 4
-    resp = r / (1.0 + r)
-    if x.ndim > 1:
-        resp = resp[:, None]
-    return np.fft.irfft(np.fft.rfft(x, axis=0) * resp, len(x), axis=0)
 
 
 def overtones(x: np.ndarray) -> np.ndarray:
@@ -140,14 +128,15 @@ def make(assets: Path, check: bool = False, report=print) -> int:
         exe = pack_audio.build_driver(work)
         for nau in candidates(assets):
             out = nau.with_name(nau.stem + SUFFIX + '.nau')
-            if out.exists() and out.stat().st_mtime >= nau.stat().st_mtime and gain_of(out) == gain_of(nau):
+            if out.exists() and out.stat().st_mtime >= nau.stat().st_mtime:
                 continue
-            gain = gain_of(nau)
             samples = samples_at_unity(exe, nau, work)
-            quiet = speaker_loudness(samples, gain / GAIN_ONE)
-            if quiet >= SPEAKER_QUIET_LUFS:
+            lufs = loudness(samples)
+            if not bass_only(samples, lufs):
                 continue
+            gain = level_gain('bgm', lufs, int(np.abs(samples.astype(np.int32)).max(initial=0)))
             made += 1
+            quiet = speaker_loudness(samples, gain / GAIN_ONE)
             report(f'  {nau.name:28} {quiet:6.1f} LUFS on the speaker -> {out.name}')
             if check:
                 continue
