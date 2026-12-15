@@ -15,12 +15,27 @@ static void free_map(MapState *m)
     if (m->events_bin) free(m->events_bin);
     if (m->event_atlas) texture_free(m->event_atlas);
     if (m->event_atlas_detail) texture_free(m->event_atlas_detail);
+    if (m->event_atlas_half) texture_free(m->event_atlas_half);
     if (m->vm_bin) free(m->vm_bin);
     texture_free(m->parallax_texture);
     memset(m, 0, sizeof(*m));
 }
 
 static void picture_cache_clear(void);
+
+/* In Russian, a map's tile and event atlases with Russian lettering
+ * (NAME_ru.rgba8888 in the asset pack, tools/russian_art.py) replace the
+ * originals: "map%03d_atlas%d_ru.rgba8888", "map%03d_event_atlas_ru.rgba8888",
+ * "map%03d_event_atlas1_ru.rgba8888". */
+static void russian_asset_path(char *path, size_t size)
+{
+    char ru[160], z[164];
+    const char *dot = strrchr(path, '.');
+    if (g_language != 4 || !g_pack_count || !dot) return;
+    snprintf(ru, sizeof ru, "%.*s_ru%s", (int)(dot - path), path, dot);
+    snprintf(z, sizeof z, "%s.z", ru);
+    if (!pack_lacks(ru) || !pack_lacks(z)) snprintf(path, size, "%s", ru);
+}
 
 #ifdef NARAKU_HALF_TILES
 /* Half atlases hold what the map's tiles show at half size: the sampled
@@ -87,6 +102,7 @@ static int load_map(MapState *m, int map_id)
     g_map_scroll_remaining = 0;
     g_screen_shake_x = 0.0f;
 
+    g_heart_racing = g_heart_stopped = 0;
     if (map_id < 1 || map_id > MAX_MAP_ID) return 0;
 
     snprintf(path, sizeof(path), ASSET_ROOT "map%03d.bin", map_id);
@@ -107,6 +123,12 @@ static int load_map(MapState *m, int map_id)
     expected_map = MAP_HEADER_BYTES + cells * 4u * 2u + cells * 2u;
     if (read_u16_le(m->map_bin + 16) & 1) expected_map += cells;
     if (m->map_size != expected_map) goto fail;
+    /* Map022: the corridor's last floor tile (5,12) is a brown one, unlike
+     * the rest of the room's floor; it gets the same stone floor. */
+    if (map_id == 22 && m->w == 17) {
+        uint8_t *cell = m->map_bin + MAP_HEADER_BYTES + (12u * 17u + 5u) * 2u;
+        if (read_u16_le(cell) == 8) { cell[0] = 7; cell[1] = 0; }
+    }
 
     {
         int atlas_index;
@@ -121,6 +143,7 @@ static int load_map(MapState *m, int map_id)
                 ASSET_ROOT "map%03d_atlas%d.rgba8888",
                 map_id, atlas_index
             );
+            russian_asset_path(path, sizeof(path));
             atlas = load_exact_file(path, TILE_ATLAS_BYTES);
 #ifdef NARAKU_HALF_TILES
             if (m->tile_half) {
@@ -165,8 +188,11 @@ static int load_map(MapState *m, int map_id)
 
     if (m->sprite_count > 0) {
         snprintf(path, sizeof(path), ASSET_ROOT "map%03d_event_atlas.rgba8888", map_id);
-        m->event_atlas = texture_swizzle_loaded(
-            load_exact_file(path, EVENT_ATLAS_BYTES), EVENT_ATLAS_W, EVENT_ATLAS_H);
+        russian_asset_path(path, sizeof(path));
+        m->event_atlas = load_exact_file(path, EVENT_ATLAS_BYTES);
+        if (m->event_atlas && event_half_people_map(map_id))
+            m->event_atlas_half = event_half_atlas((const uint32_t *)m->event_atlas);
+        m->event_atlas = texture_swizzle_loaded(m->event_atlas, EVENT_ATLAS_W, EVENT_ATLAS_H);
         if (!m->event_atlas) goto fail;
         int need_detail=map_id==32 || map_id==39 || map_id==40 || map_id==47;
         {
@@ -175,6 +201,7 @@ static int load_map(MapState *m, int map_id)
         }
         if (need_detail) {
             snprintf(path,sizeof(path),ASSET_ROOT "map%03d_event_atlas1.rgba8888",map_id);
+            russian_asset_path(path, sizeof(path));
             m->event_atlas_detail=texture_swizzle_loaded(
                 load_exact_file(path,EVENT_ATLAS_BYTES),EVENT_ATLAS_W,EVENT_ATLAS_H);
             if(!m->event_atlas_detail)goto fail;
@@ -209,6 +236,8 @@ static int load_map(MapState *m, int map_id)
     }
 
     m->id = map_id;
+    g_russian_map = map_id;
+    g_fx_interference = 8;
     return 1;
 
 fail:

@@ -21,6 +21,7 @@ static uint32_t ui_cancel_mask(void){return PSP_CTRL_CIRCLE;}
 typedef struct {int id;} MapState;
 typedef struct {uint32_t Buttons;} SceCtrlData;
 static int g_language,g_runtime_message_active,g_runtime_message_surface_ready,g_runtime_message_openness;
+static int g_message_ink_dark,g_runtime_message_transparent,g_world_tone_target_r,g_world_tone_target_g,g_world_tone_target_b;
 static const char*g_runtime_speaker,*g_runtime_message;
 static size_t g_runtime_speaker_len,g_runtime_message_len;
 static int frames,rebuilt;

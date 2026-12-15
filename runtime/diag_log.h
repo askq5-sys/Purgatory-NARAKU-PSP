@@ -35,6 +35,9 @@
  * are read at startup lines are kept, then dropped if it is off; the log
  * file is started only when it is on. */
 static volatile int g_debug_tools = 1, g_diag_decided, g_diag_rotated;
+/* L + R screenshots, on their own: Options > Debug mode can keep them
+ * without the log and the perf HUD (runtime/input.inc). */
+static volatile int g_debug_shots = 1;
 
 static char g_diag_ring[DIAG_RING_BYTES];
 static unsigned int g_diag_head, g_diag_tail, g_diag_dropped;
@@ -94,6 +97,22 @@ static void diag_flush(void)
     if (fd < 0) return;
     sceIoWrite(fd, g_diag_out, n);
     sceIoClose(fd);
+}
+
+/* Options > Debug mode > Delete logs: this run's log and the previous one;
+ * what is still waiting to be written goes with them. 1 if any was there. */
+static int diag_delete_logs(void)
+{
+    int removed = 0;
+    if (g_diag_sema >= 0) {
+        sceKernelWaitSema(g_diag_sema, 1, NULL);
+        g_diag_tail = g_diag_head;
+        g_diag_dropped = 0;
+        sceKernelSignalSema(g_diag_sema, 1);
+    }
+    if (sceIoRemove(DIAG_LOG_PATH) >= 0) removed = 1;
+    if (sceIoRemove(DIAG_PREV_PATH) >= 0) removed = 1;
+    return removed;
 }
 
 static int diag_writer_thread(SceSize args, void *argp)
@@ -164,6 +183,7 @@ static void diag_set_enabled(int on, int at_boot)
 #else
 #define g_debug_tools 0
 #endif
+#define g_debug_shots g_debug_tools
 #define diag_set_enabled(on, at_boot) ((void)0)
 #define DIAG_LOG(...) ((void)0)
 #endif

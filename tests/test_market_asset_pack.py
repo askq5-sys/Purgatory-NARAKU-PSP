@@ -20,9 +20,12 @@ class MarketAssetPackTests(unittest.TestCase):
             (source / "map001_atlas0.rgba8888").write_bytes(texture)
             (source / "bgm_low.pcm").write_bytes(audio)
             (source / "map001.bin").write_bytes(b"vm data")
+            picture = b"NP50" + bytes(4 + 512 * 512 * 2)
+            (source / "pic_001.p44").write_bytes(picture)
 
             count, _, _ = pack_assets(source, dest)
-            self.assertEqual(count, 2)
+            self.assertEqual(count, 3)
+            self.assertEqual(zlib.decompress((dest / "pic_001.p44.z").read_bytes()), picture)
             self.assertEqual(zlib.decompress((dest / "map001_atlas0.rgba8888.z").read_bytes()), texture)
             self.assertEqual(zlib.decompress((dest / "bgm_low.pcm.z").read_bytes()), audio)
             self.assertEqual((dest / "map001.bin").read_bytes(), b"vm data")

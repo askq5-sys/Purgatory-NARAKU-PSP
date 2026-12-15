@@ -16,11 +16,16 @@ rewrites that gain in the header; the samples stay as they are.
   never raises a sound by more than the MAX_BOOST of its kind.
 * Aliases (a quieter copy of another file) keep their own gain on top of
   the levelled file, so the original volume steps between them stay.
+* Music is aimed about 2.6 dB (35%) above -20 LUFS: on the PSP speaker it
+  was too quiet next to the sound effects.
 * Music that is all bass (its sound above SPEAKER_HZ more than
   BASS_ONLY_SHARE_DB below the whole) is aimed BASS_ONLY_DB higher: the ear
   is far less sensitive to low notes at a quiet volume than the K-weighting
   assumes, and such a track sounded like a tenth of the others even in
-  headphones.
+  headphones. (8 dB at first made the speaker crackle; now 3.5.)
+* A sound effect that is all bass (the terminals' hum) is aimed
+  BASS_ONLY_SE_DB higher and all the way to its target; SE_EXTRA_DB raises
+  a few effects by hand.
 
 The gain is computed from the samples alone, so running this again changes
 nothing. Usage: python3 tools/level_audio.py GAME/assets [--check]
@@ -45,14 +50,22 @@ GAIN_MAX = 65535
 CEILING_DB = -1.0
 # kind: (target LUFS, share of the distance to the target, largest boost dB)
 LEVELS = {
-    'bgm': (-20.0, 1.0, 18.0),
+    'bgm': (-17.4, 1.0, 20.0),
     'se': (-16.0, 0.5, 12.0),
 }
 
 
 SPEAKER_HZ = 400.0
 BASS_ONLY_SHARE_DB = -20.0
-BASS_ONLY_DB = 8.0
+BASS_ONLY_DB = 3.5
+# A sound effect that is all bass (the terminals' hum) goes all the way to
+# the target, this much higher; and a few effects are raised by hand.
+BASS_ONLY_SE_DB = 8.0
+SE_EXTRA_DB = {
+    'se_exact_1076.nau': 6.0,   # the elevator's switch and indicator
+    'se_exact_1062.nau': 4.0,   # Map072: the spider's roar (as far as the ceiling allows)
+    'se_exact_1015.nau': -3.5,  # Map072: its stomps, which hid the roar
+}
 
 
 def kind_of(name: str):
@@ -100,9 +113,9 @@ def bass_only(samples: np.ndarray, lufs: float | None = None) -> bool:
     return high - lufs < BASS_ONLY_SHARE_DB
 
 
-def level_gain(kind: str, lufs: float, peak: int) -> int:
-    target, share, boost = LEVELS[kind]
-    db = min((target - lufs) * share, boost)
+def level_gain(kind: str, lufs: float, peak: int, share=None, extra=0.0) -> int:
+    target, kind_share, boost = LEVELS[kind]
+    db = min((target - lufs) * (kind_share if share is None else share) + extra, boost)
     if peak:
         db = min(db, CEILING_DB - 20 * np.log10(peak / 32768.0))
     return int(min(GAIN_MAX, max(1, round(GAIN_ONE * 10 ** (db / 20)))))
@@ -130,8 +143,13 @@ def level(assets: Path, check: bool = False, report=print) -> int:
             samples = samples_at_unity(exe, nau, work)
             peak = int(np.abs(samples.astype(np.int32)).max(initial=0))
             lufs = loudness(samples)
-            aim = lufs - BASS_ONLY_DB if kind == 'bgm' and bass_only(samples, lufs) else lufs
-            gain = level_gain(kind, aim, peak)
+            bass = bass_only(samples, lufs)
+            if kind == 'bgm':
+                gain = level_gain(kind, lufs - BASS_ONLY_DB if bass else lufs, peak)
+            elif bass:
+                gain = level_gain(kind, lufs - BASS_ONLY_SE_DB, peak, share=1.0)
+            else:
+                gain = level_gain(kind, lufs, peak, extra=SE_EXTRA_DB.get(nau.name, 0.0))
             with nau.open('rb') as f:
                 old = struct.unpack('<H', f.read(16)[12:14])[0]
             if gain == old:

@@ -30,6 +30,7 @@ C = r'''
 #include "runtime/pad_input.h"
 static int g_always_dash;
 ''' + src[a:b] + r'''
+static uint32_t dash(void) { return PSP_CTRL_RTRIGGER; }
 int main(void)
 {
     SceCtrlData pad;
@@ -45,6 +46,30 @@ int main(void)
     g_fake_pad.Buttons = 0; g_fake_pad.Lx = 128 + PAD_STICK_DEAD - 1; g_fake_pad.Ly = 128 - PAD_STICK_DEAD;
     pad_peek(&pad, 1);
     assert(pad.Buttons == PSP_CTRL_UP);
+    /* Analog stick settings: a circle, one axis only, a moved centre, and
+     * running by tilt (Dash's bits added past the ring). */
+    g_fake_pad.Lx = 128 + 50; g_fake_pad.Ly = 128 + 50;           /* 71 out, 45 degrees */
+    g_move_mode = MOVE_BOTH; pad_peek(&pad, 1);
+    assert(pad.Buttons == 0);                                       /* cross: each axis < 56 */
+    g_stick_shape = STICK_CIRCLE; pad_peek(&pad, 1);
+    assert(pad.Buttons == (PSP_CTRL_RIGHT | PSP_CTRL_DOWN));
+    g_stick_diag = 0; g_fake_pad.Lx = 128 + 60; pad_peek(&pad, 1);
+    assert(pad.Buttons == PSP_CTRL_RIGHT);
+    g_stick_diag = 1; g_fake_pad.Lx = 128 + 90; g_fake_pad.Ly = 128 + 20; pad_peek(&pad, 1);
+    assert(pad.Buttons == PSP_CTRL_RIGHT);                          /* 12.5 degrees: one sector */
+    g_stick_cx = 40; pad_peek(&pad, 1);
+    assert(pad.Buttons == 0);                                       /* 50, 20 from the centre */
+    stick_defaults();
+    g_pad_dash_bits = dash;
+    g_stick_run = 100; g_fake_pad.Lx = 128 + 110; g_fake_pad.Ly = 128; pad_peek(&pad, 1);
+    assert(pad.Buttons == (PSP_CTRL_RIGHT | PSP_CTRL_RTRIGGER));
+    g_fake_pad.Lx = 128 + 80; pad_peek(&pad, 1);
+    assert(pad.Buttons == PSP_CTRL_RIGHT);
+    g_move_mode = MOVE_DPAD; g_fake_pad.Lx = 128 + 110; pad_peek(&pad, 1);
+    assert(pad.Buttons == PAD_STICK_RIGHT);                         /* the stick does not move */
+    stick_defaults(); g_pad_dash_bits = 0;
+    g_fake_pad.Lx = 128; g_fake_pad.Ly = 128;
+
     /* Direction buttons can be given only when that control does not move. */
     g_move_mode = MOVE_BOTH;
     buttons_default();

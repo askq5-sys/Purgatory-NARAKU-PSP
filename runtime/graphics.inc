@@ -72,16 +72,28 @@ static int sprite_strip_count(float src_w, float dst_w)
     return (int)((src_w + (float)(SPRITE_SLICE_TEXELS - 1)) / (float)SPRITE_SLICE_TEXELS);
 }
 
+/* Where the strip boundary after texel t lies: on a scaled sprite it is
+ * moved to the nearest whole pixel (and its texel with it), since strips
+ * meeting inside a pixel left a faint line there with linear filtering. */
+static void sprite_strip_edge(float t, float src_x, float src_w, float dst_x, float dst_w,
+                              float *u, float *x)
+{
+    float xe = dst_x + t * dst_w / src_w;
+    if (dst_w != src_w && dst_w * 4.0f >= src_w) {
+        xe = floorf(xe + 0.5f);
+        *u = src_x + (xe - dst_x) * src_w / dst_w;
+    } else *u = src_x + t;
+    *x = xe;
+}
+
 /* Left and right edge of strip i in texels and on screen. */
 static void sprite_strip(int i, int n, float src_x, float src_w, float dst_x, float dst_w,
                          float *u0, float *u1, float *x0, float *x1)
 {
-    float a = (float)(i * SPRITE_SLICE_TEXELS);
-    float b = i + 1 == n ? src_w : (float)((i + 1) * SPRITE_SLICE_TEXELS);
-    *u0 = src_x + a;
-    *u1 = src_x + b;
-    *x0 = i == 0 ? dst_x : dst_x + a * dst_w / src_w;
-    *x1 = i + 1 == n ? dst_x + dst_w : dst_x + b * dst_w / src_w;
+    if (i == 0) { *u0 = src_x; *x0 = dst_x; }
+    else sprite_strip_edge((float)(i * SPRITE_SLICE_TEXELS), src_x, src_w, dst_x, dst_w, u0, x0);
+    if (i + 1 == n) { *u1 = src_x + src_w; *x1 = dst_x + dst_w; }
+    else sprite_strip_edge((float)((i + 1) * SPRITE_SLICE_TEXELS), src_x, src_w, dst_x, dst_w, u1, x1);
 }
 
 static void draw_bound_rect(

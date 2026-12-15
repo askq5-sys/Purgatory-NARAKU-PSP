@@ -27,6 +27,11 @@
 #include <malloc.h>
 static unsigned long long g_perf_after_vblank, g_perf_window_start;
 static unsigned int g_perf_frames, g_perf_work_sum, g_perf_work_max;
+static int g_perf_map_id;   /* the place of the last frame, for the map label */
+/* The readout's last values, per HUD_* field, and the extra parts of some. */
+static unsigned int g_hud_v[HUD_FIELDS], g_hud_work_max, g_hud_heap_peak, g_hud_pic[3],
+                    g_hud_se_lost, g_hud_io_opens;
+static int g_hud_ready;
 static char g_perf_text[96], g_perf_text2[96], g_perf_text3[80];
 static int g_perf_text_len, g_perf_text2_len, g_perf_text3_len;
 static unsigned int g_perf_heap_peak;
@@ -116,6 +121,7 @@ static void perf_frame_done(int map_id)
 #endif
     }
     g_perf_frame_opens = g_perf_frame_io_us = g_perf_frame_ge_us = 0;
+    g_perf_map_id = map_id;
     ++g_perf_frames;
     elapsed = (unsigned int)(now - g_perf_window_start);
     if (elapsed >= 1000000u) {
@@ -141,6 +147,22 @@ static void perf_frame_done(int map_id)
         {
             /* tenths of a percent of the window */
             unsigned int share = (unsigned int)((unsigned long long)g_perf_decode_us_sum * 1000ull / elapsed);
+            /* The on-screen readout, field by field (perf_hud_draw). */
+            g_hud_v[HUD_FPS] = fps10;
+            g_hud_v[HUD_WORK] = avg; g_hud_work_max = g_perf_work_max;
+            g_hud_v[HUD_HEAP] = heap / 1024; g_hud_heap_peak = g_perf_heap_peak / 1024;
+            g_hud_v[HUD_MUSIC] = g_perf_bgm_read_max;
+            g_hud_v[HUD_GAPS] = g_perf_bgm_late;
+            g_hud_v[HUD_PIC] = g_perf_pic_us_max;
+            g_hud_pic[0] = g_perf_pic_hit; g_hud_pic[1] = g_perf_pic_wait; g_hud_pic[2] = g_perf_pic_miss;
+            g_hud_v[HUD_TEXT] = g_perf_text_us_max;
+            g_hud_v[HUD_SE] = g_perf_se_us_max; g_hud_se_lost = g_perf_se_lost;
+            g_hud_v[HUD_MHZ] = (unsigned int)scePowerGetCpuClockFrequency();
+            g_hud_v[HUD_CPU] = g_perf_cpu_us_max;
+            g_hud_v[HUD_GE] = g_perf_ge_us_max;
+            g_hud_v[HUD_IO] = g_perf_io_us; g_hud_io_opens = g_perf_io_opens;
+            g_hud_v[HUD_AUDIO] = share;
+            g_hud_ready = 1;
             g_perf_text3_len = snprintf(g_perf_text3, sizeof(g_perf_text3),
                 "%dMHz cpu %ums ge %ums io %u/%ums audio %u.%u%%",
                 scePowerGetCpuClockFrequency(),
@@ -171,18 +193,79 @@ static void perf_frame_done(int map_id)
     }
 }
 
+/* One field of the readout as text ("Map030", "FPS 59.9", ...). */
+static int perf_hud_field(int f, char *out, size_t n)
+{
+    unsigned int v = g_hud_v[f];
+    switch (f) {
+    case HUD_MAP:
+        return g_perf_map_id > 0 ? snprintf(out, n, "Map%03d", g_perf_map_id % 1000)
+                                 : snprintf(out, n, "Menu");
+    case HUD_FPS:   return snprintf(out, n, "FPS %u.%u", v / 10, v % 10);
+    case HUD_WORK:  return snprintf(out, n, "work %u.%u/%u.%u ms", v / 1000, v % 1000 / 100,
+                                    g_hud_work_max / 1000, g_hud_work_max % 1000 / 100);
+    case HUD_HEAP:  return snprintf(out, n, "heap %u/%u KB", v, g_hud_heap_peak);
+    case HUD_MUSIC: return snprintf(out, n, "music %u.%ums", v / 1000, v % 1000 / 100);
+    case HUD_GAPS:  return snprintf(out, n, "gaps %u", v);
+    case HUD_PIC:   return snprintf(out, n, "pic %u/%u/%u %ums", g_hud_pic[0], g_hud_pic[1], g_hud_pic[2], v / 1000);
+    case HUD_TEXT:  return snprintf(out, n, "text %ums", v / 1000);
+    case HUD_SE:    return snprintf(out, n, "se %ums/%u", v / 1000, g_hud_se_lost);
+    case HUD_MHZ:   return snprintf(out, n, "%uMHz", v);
+    case HUD_CPU:   return snprintf(out, n, "cpu %ums", v / 1000);
+    case HUD_GE:    return snprintf(out, n, "ge %ums", v / 1000);
+    case HUD_IO:    return snprintf(out, n, "io %u/%ums", g_hud_io_opens, v / 1000);
+    case HUD_AUDIO: return snprintf(out, n, "audio %u.%u%%", v / 10, v % 10);
+    }
+    return 0;
+}
+
+static float perf_hud_text_width(const char *t)
+{
+    float w = 0.0f;
+    while (*t) {
+        const uint8_t *rec = font_find_glyph(utf8_next_cp(&t, t + strlen(t)));
+        if (rec) w += rec[7] * 0.75f;   /* as draw_utf8_wrapped() draws */
+    }
+    return w;
+}
+
+/* The fields chosen in Options > Debug > On-screen readout, as many to a
+ * line as fit (up to three lines). No box behind them, so nothing of the
+ * game is hidden: a black shadow one pixel down and right keeps the text
+ * readable on light ground. */
 static void perf_hud_draw(void)
 {
-#ifdef NARAKU_HUD_HIDDEN
-    return;   /* measured and logged, not drawn */
-#endif
-    if (!g_debug_tools || g_perf_text_len <= 0) return;
-    draw_solid_rect(0.0f, 0.0f, (float)SCREEN_W, 44.0f, 0, 0, 0, 170);
-    draw_utf8_wrapped(g_perf_text, (size_t)g_perf_text_len, 4.0f, 2.0f, (float)SCREEN_W - 4.0f, 1);
-    if (g_perf_text2_len > 0)
-        draw_utf8_wrapped(g_perf_text2, (size_t)g_perf_text2_len, 4.0f, 16.0f, (float)SCREEN_W - 4.0f, 1);
-    if (g_perf_text3_len > 0)
-        draw_utf8_wrapped(g_perf_text3, (size_t)g_perf_text3_len, 4.0f, 30.0f, (float)SCREEN_W - 4.0f, 1);
+    char lines[3][160], field[48];
+    float widths[3] = {0, 0, 0}, box_w = 0.0f;
+    int f, line = 0, count = 0;
+    if (!g_hud_fields) return;
+    lines[0][0] = lines[1][0] = lines[2][0] = 0;
+    for (f = 0; f < HUD_FIELDS && line < 3; ++f) {
+        float w;
+        if (!((g_hud_fields >> f) & 1u)) continue;
+        if (f != HUD_MAP && !g_hud_ready) continue;
+        if (perf_hud_field(f, field, sizeof(field)) <= 0) continue;
+        w = perf_hud_text_width(field);
+        if (widths[line] > 0.0f && widths[line] + 6.0f + w > (float)SCREEN_W - 8.0f) {
+            if (++line == 3) break;
+        }
+        if (widths[line] > 0.0f) {
+            strncat(lines[line], " ", sizeof(lines[line]) - strlen(lines[line]) - 1);
+            widths[line] += perf_hud_text_width(" ");
+        }
+        strncat(lines[line], field, sizeof(lines[line]) - strlen(lines[line]) - 1);
+        widths[line] += w;
+        ++count;
+    }
+    if (!count) return;
+    if (line == 3) line = 2;
+    for (f = 0; f <= line; ++f) if (widths[f] > box_w) box_w = widths[f];
+    for (f = 0; f <= line; ++f) {
+        char shadow[168];
+        snprintf(shadow, sizeof(shadow), "\\c[15]%.159s", lines[f]);   /* palette 15: black */
+        draw_utf8_wrapped(shadow, strlen(shadow), 5.0f, 3.0f + 14.0f * (float)f, box_w + 13.0f, 1);
+        draw_utf8_wrapped(lines[f], strlen(lines[f]), 4.0f, 2.0f + 14.0f * (float)f, box_w + 12.0f, 1);
+    }
 }
 #else
 #define DIAG_GE_BEGIN() ((void)0)

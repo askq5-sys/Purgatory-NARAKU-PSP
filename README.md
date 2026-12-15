@@ -2,7 +2,7 @@
 
 An unofficial PSP homebrew port of Purgatory -NARAKU-.
 
-## Current version: 1.7.15
+## Latest release: 1.7.15
 
 The port implements Enri's and Will's stories, the ending routes,
 secret-route events, and bonus areas. The developer has completed
@@ -34,8 +34,7 @@ as a guarantee that every branch is free of bugs.
   stutter of menu sounds.
 - Options > Controls: choose the buttons for every action, the analog
   stick, Always Dash; the controls sign opens it.
-- New options: LCD overdrive against the PSP-1000 screen's ghosting and
-  Debug mode (log, perf HUD, screenshots).
+- New option: Debug mode (log, perf HUD, screenshots).
 - Save and load lists drawn like the original; the opening cards and the
   worm's game-over picture fill the 16:9 screen.
 - Russian: digits and punctuation on the line, item names in lower case
@@ -106,13 +105,6 @@ sign in the second room asks whether to open these settings instead of
 showing a picture of the default buttons (the same picture is left out
 of Map114's series of cards).
 
-Options > LCD overdrive (off by default, strengths 1 to 3) counters the
-PSP-1000 screen's slow response, which makes a moving sprite look see-
-through: like a monitor's overdrive, each pixel is pushed a little past its
-new value by how much it changed since the last frame
-(`runtime/overdrive.inc`, three GE passes per frame; still pixels are left
-exactly as drawn).
-
 Options > Debug mode turns on the perf HUD, the diagnostic log
 (`naraku_log.txt` in the game folder, the run before kept as
 `naraku_log_prev.txt`) and screenshots with L + R (`shot_NNN.bmp`). It is
@@ -124,10 +116,19 @@ until the option is changed.
 The repository holds the runtime source and build tools, not the game data.
 `assets/` (converted game data), `original/` (files from the PC game) and
 `xmb/` (`ICON0.PNG`, `PIC1.PNG`, `SND0.AT3` for the PSP menu) are kept
-locally and are not committed. Building requires the
+locally and are not committed. Install Python dependencies with
+`python3 -m pip install -r requirements.txt`. Russian art conversion also
+uses `opencv-python-headless`. Building requires the
 [pspdev](https://github.com/pspdev/pspdev) SDK.
 
-Build and install into an existing game folder (PPSSPP by default):
+Place a 480×272 menu image in `xmb/TITLE.PNG` to override all languages
+during deployment and market packaging. Without it, existing title textures
+are preserved. Use a 144×80 icon and a 480×272 background for the PSP menu.
+The market folder includes the LED module alongside the EBOOT.
+
+Build and install into an existing game folder. Pass its path explicitly on
+WSL or set `NARAKU_GAME`. The default is `$HOME/Documents/PPSSPP/PSP/GAME/NARAKU`.
+The market folder defaults to the source path with `_MARKET` appended.
 
 ```bash
 ./tools/build_deploy.sh [GAME_DIR]
@@ -217,7 +218,13 @@ the PC's 4:3 screen and left black bars on the PSP. `tools/widen_pictures.py`
 (also run by `build_deploy.sh`) fills 36 pixels on each side from the
 pictures' own texture, patch by patch, leaving the original untouched in
 the middle; the EBOOT places a picture widened to 480 pixels so its middle
-stays where it was.
+stays where it was. The game-over cards, squeezed from 4:3 into the whole
+screen, get their shape back and are widened the same way, as are the
+ending pictures (the demonic ending and ending 5's portraits).
+`tools/bleed_picture_alpha.py` gives the see-through texels of the
+pictures the colour of their edge (portraits had a white outline once
+scaled), and `tools/bold_marker_sprites.py` thickens the "Save"/"Event"
+markers, which looked faint at half size.
 
 Music streams from the memory stick in 32 KB pieces and plays in 186 ms
 buffers, so a moment when the stick is busy no longer leaves a gap, and a

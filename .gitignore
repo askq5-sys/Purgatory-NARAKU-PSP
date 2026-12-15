@@ -19,3 +19,7 @@ __pycache__/
 
 # Reports written by the full test run
 /tests/reports/
+
+# naraku_led.prx build files
+/led_prx/*.o
+/led_prx/exports.c

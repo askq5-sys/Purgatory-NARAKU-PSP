@@ -7,6 +7,15 @@
 
 #include "event_tile_passage.h"
 
+/* Camera pans (Scroll Map) ease in and out, which reads smoother on the
+ * small screen than a constant crawl starting and stopping dead; their
+ * length stays as written, except Map030's classroom pans, a fifth faster.
+ * Half eased: a full smoothstep starts from standing still, and the camera,
+ * whole pixels at a time, then stutters a pixel every few frames; half
+ * linear it starts at half speed and glides. Set by the VM for each scroll
+ * (2: Map030; 1: any other). */
+static int g_map_scroll_ease;
+
 static void vm_begin_map_scroll(int direction,int distance,int speed)
 {
     if(speed<1)speed=1;
@@ -18,6 +27,7 @@ static void vm_begin_map_scroll(int direction,int distance,int speed)
     else if(direction==6)g_map_scroll_target_x+=distance*TILE_PX;
     else if(direction==8)g_map_scroll_target_y-=distance*TILE_PX;
     g_map_scroll_total=distance*256/(1<<speed);
+    if(g_map_scroll_ease==2)g_map_scroll_total=g_map_scroll_total*4/5;
     if(g_map_scroll_total<1)g_map_scroll_total=1;
     g_map_scroll_remaining=g_map_scroll_total;
 }
@@ -27,6 +37,7 @@ static void tick_map_scroll(void)
     if(g_map_scroll_remaining<=0)return;
     --g_map_scroll_remaining;
     t=(float)(g_map_scroll_total-g_map_scroll_remaining)/g_map_scroll_total;
+    if(g_map_scroll_ease)t=0.5f*t+0.5f*t*t*(3.0f-2.0f*t);
     g_camera_scroll_x=g_map_scroll_start_x+(g_map_scroll_target_x-g_map_scroll_start_x)*t;
     g_camera_scroll_y=g_map_scroll_start_y+(g_map_scroll_target_y-g_map_scroll_start_y)*t;
 }
@@ -82,19 +93,18 @@ static void compute_camera(
 
 }
 
-static void draw_character_frame(
+/* A player frame from the drawn-size atlas (files.inc), pixel for pixel on
+ * whole pixels (MZ Game_CharacterBase.screenX/screenY use Math.floor()).
+ * The caller binds the atlas. */
+static void draw_character_frame_half(
     int pattern, int direction_row, float foot_x, float foot_y)
 {
-    int sx, sy;
     if (pattern < 0 || pattern > 2) pattern = 1;
     if (direction_row < 0 || direction_row > 3) direction_row = 0;
-    sx = pattern * CHAR_SLOT_W + 1;
-    sy = direction_row * CHAR_SLOT_H + 1;
-    /* MZ Game_CharacterBase.screenX/screenY use Math.floor(). */
     draw_bound_rect(
-        (float)sx, (float)sy, (float)CHAR_SRC_W, (float)CHAR_SRC_H,
-        foot_x - CHAR_DST_W * 0.5f,
-        foot_y - CHAR_DST_H,
+        (float)(pattern * CHAR_HALF_SLOT_W), (float)(direction_row * CHAR_HALF_SLOT_H),
+        (float)CHAR_DST_W, (float)CHAR_DST_H,
+        floorf(foot_x - CHAR_DST_W * 0.5f), floorf(foot_y - CHAR_DST_H),
         (float)CHAR_DST_W, (float)CHAR_DST_H
     );
 }
@@ -231,7 +241,7 @@ static void draw_map_pass(
 }
 
 /* Crowded source sheets use one detail page, freed on map transfer. */
-static void *g_event_texture_base,*g_event_texture_detail,*g_event_texture_bound;
+static void *g_event_texture_base,*g_event_texture_detail,*g_event_texture_bound,*g_event_texture_half;
 static unsigned int g_ambush_reveal_start;
 static int g_ambush_reveal_started;
 
@@ -258,11 +268,18 @@ static void draw_event_sprite_record(
         ? g_event_shift_y[sp->event_id] : 0.0f;
     /* At native PSP scale the slow fall moves only 0.375 px/frame.
      * Preserve its fractional position with isolated high-resolution frames;
-     * all other pixel-art sprites keep their established integer alignment. */
+     * all other pixel-art sprites keep their established integer alignment.
+     * (The detailed people of the school scenes, Maps 12, 30 and 39, keep
+     * theirs too, drawn 1:1 from a half-size copy: see half_person.) */
     int smooth_fall = (map_id == 109 && sp->event_id == 3) || (map_id == 1 && sp->event_id == 5 && g_routes[5].remaining > 0) ||
                       (map_id == 16 && sp->event_id == 36) ||
-                      (map_id == 12 && (sp->flags & 0x04)) || (map_id == 30 && (sp->flags & 0x04)) || (map_id == 39 && (sp->flags & 0x04)) ||
                       is_chase_enemy(map_id,sp->event_id) || is_spider_enemy(map_id,sp->event_id) || (map_id==32 && sp->event_id==19) || ((map_id==69 || map_id==72 || map_id==78) && g_routes[sp->event_id].remaining>0);
+    /* School people drawn from their half-size copy keep their exact
+     * position (event_half_atlas()). */
+    int half_person = g_event_texture_half && event_half_people_map(map_id) && !(sp->sx >> 12) &&
+                      (sp->flags & 0x04) && sp->sw == 48 && sp->sh == 78 &&
+                      (sp->sx & 1) && (sp->sy & 1);
+    if (half_person) smooth_fall = 1;
     if ((map_id == 1 && sp->event_id == 5) || (map_id == 16 && sp->event_id == 36)) {
         camera_x = g_actor_camera_x;
         camera_y = g_actor_camera_y;
@@ -274,6 +291,7 @@ static void draw_event_sprite_record(
         foot_x = render_floor_pixel(foot_x);
         foot_y = render_floor_pixel(foot_y);
     }
+    note_killer_drawn(map_id, sp->event_id, foot_x, foot_y);
     void *texture=(sp->sx>>12) ? g_event_texture_detail : g_event_texture_base;
     if(texture && texture!=g_event_texture_bound) {
         bind_texture_8888(texture,EVENT_ATLAS_W,EVENT_ATLAS_H);
@@ -292,6 +310,7 @@ static void draw_event_sprite_record(
     }
     float dst_w = (float)sp->sw;
     float dst_h = (float)sp->sh;
+    float src_w = (float)sp->sw, src_h = (float)sp->sh;
     float shift = (sp->flags & 0x01) ? 0.0f : 3.0f;
 
     /* Sprite flag bit 1 means that the atlas stores the three RPG Maker
@@ -339,9 +358,24 @@ static void draw_event_sprite_record(
      * throwing away every other pixel during conversion. */
     if (sp->flags & 0x04) {
         float scale = (((map_id==21 || map_id==23 || map_id==27) && sp->sw==36 && sp->sh==144) || ((map_id==27 || (((map_id>=32 && map_id<=104) || (map_id>=111 && map_id<=139)) || map_id==115)) && sp->sw==54 && sp->sh==108) || (map_id==40 && sp->sw==108 && sp->sh==324)) ? (2.0f/3.0f) : 0.5f;
+        /* Map092's "Event" marker in Russian is drawn at 1:1 screen pixels
+         * in its atlas (tools/event_marker_ru.py): full size, NEAREST. */
+        int marker_ru = map_id == 92 && g_language == 4 && (sp->sx >> 12) &&
+                        sp->sw == 48 && sp->sh == 48;
+        if (marker_ru) scale = 1.0f;
         dst_w *= scale;
         dst_h *= scale;
-        sceGuTexFilter(GU_LINEAR, GU_LINEAR);
+        sceGuTexFilter(marker_ru ? GU_NEAREST : GU_LINEAR, marker_ru ? GU_NEAREST : GU_LINEAR);
+        if (half_person) {
+            if (g_event_texture_bound != g_event_texture_half) {
+                bind_texture_8888(g_event_texture_half, EVENT_HALF_W, EVENT_HALF_H);
+                g_event_texture_bound = g_event_texture_half;
+            }
+            src_x = (src_x - 1.0f) * 0.5f;
+            src_y = (src_y - 1.0f) * 0.5f;
+            src_w = dst_w;
+            src_h = dst_h;
+        }
     } else {
         sceGuTexFilter(GU_NEAREST, GU_NEAREST);
     }
@@ -372,7 +406,7 @@ static void draw_event_sprite_record(
         }
     }
     draw_bound_rect(
-        src_x, src_y, (float)sp->sw, (float)sp->sh,
+        src_x, src_y, src_w, src_h,
         foot_x - dst_w * 0.5f,
         foot_y - shift - dst_h,
         dst_w, dst_h
@@ -438,6 +472,7 @@ static void draw_event_sprites(
     if (!m->event_atlas || m->sprite_count <= 0) return;
 
     g_event_texture_base=m->event_atlas;g_event_texture_detail=m->event_atlas_detail;
+    g_event_texture_half=m->event_atlas_half;
     bind_texture_8888(m->event_atlas, EVENT_ATLAS_W, EVENT_ATLAS_H);
     g_event_texture_bound=m->event_atlas;
     if((m->id==16 || m->id==30 || (((m->id>=32 && m->id<=104) || (m->id>=111 && m->id<=139)) || m->id==115)) && (m->vm_flags&1) && m->vm_bin) {
@@ -605,18 +640,100 @@ static int picture_header_ok(const unsigned char *header)
            read_u16_le(header+4) <= 512 && read_u16_le(header+6) <= 512;
 }
 
+#ifdef NARAKU_COMPRESSED_ASSETS
+/* A picture file is mostly the empty part of its 512x512 texture, so the
+ * release keeps it as NAME.p44.z (DEFLATE, about 5% of the size). It is
+ * inflated straight into the header, portrait header and texture; zlib's
+ * memory comes from one fixed arena, so nothing is allocated while the
+ * prefetch thread runs. Only one picture is read at a time (picture_show
+ * waits for a running prefetch before it reads). */
+#define PIC_Z_IN 8192
+static unsigned char g_pic_z_arena[48 * 1024] __attribute__((aligned(16)));
+static unsigned int g_pic_z_used;
+static unsigned char g_pic_z_in[PIC_Z_IN];
+
+static voidpf pic_z_alloc(voidpf opaque, uInt items, uInt size)
+{
+    unsigned int n = ((unsigned int)items * size + 15u) & ~15u;
+    (void)opaque;
+    if (n > sizeof(g_pic_z_arena) - g_pic_z_used) return Z_NULL;
+    g_pic_z_used += n;
+    return g_pic_z_arena + g_pic_z_used - n;
+}
+
+static void pic_z_free(voidpf opaque, voidpf address) { (void)opaque; (void)address; }
+
+/* Inflates until out is full; 1 when it is. */
+static int pic_z_fill(z_stream *zs, FILE *fp, void *out, unsigned int size, int last)
+{
+    zs->next_out = (Bytef *)out;
+    zs->avail_out = size;
+    while (zs->avail_out) {
+        int r;
+        if (!zs->avail_in) {
+            size_t got = fread(g_pic_z_in, 1, PIC_Z_IN, fp);
+            if (!got) return 0;
+            zs->next_in = g_pic_z_in;
+            zs->avail_in = (uInt)got;
+        }
+        r = inflate(zs, Z_NO_FLUSH);
+        if (r == Z_STREAM_END) return last && !zs->avail_out;
+        if (r != Z_OK) return 0;
+    }
+    return 1;
+}
+
+/* 1: read; 0: a NAME.z is there but broken; -1: no NAME.z. */
+static int picture_read_z(const char *path, unsigned char *header, unsigned char *portrait, void *texture)
+{
+    char zpath[192];
+    z_stream zs;
+    FILE *fp;
+    int ok;
+    if (snprintf(zpath, sizeof(zpath), "%s.z", path) >= (int)sizeof(zpath) || pack_lacks(zpath)) return -1;
+    fp = fopen(zpath, "rb");
+    if (!fp) return -1;
+    memset(&zs, 0, sizeof(zs));
+    zs.zalloc = pic_z_alloc;
+    zs.zfree = pic_z_free;
+    g_pic_z_used = 0;
+    ok = inflateInit(&zs) == Z_OK;
+    if (ok) {
+        ok = pic_z_fill(&zs, fp, header, 8, 0) && picture_header_ok(header) &&
+             (memcmp(header,"NPR1",4) != 0 || pic_z_fill(&zs, fp, portrait, 12, 0)) &&
+             pic_z_fill(&zs, fp, texture, 512*512*2, 1);
+        inflateEnd(&zs);
+    }
+    fclose(fp);
+    return ok;
+}
+#endif
+
+/* Reads a picture file (NAME.p44, or NAME.p44.z in a release) into a
+ * 512x512 16-bit texture; 1 on success. */
+static int picture_read(const char *path, unsigned char *header, unsigned char *portrait, void *texture)
+{
+    FILE *fp;
+    int ok;
+#ifdef NARAKU_COMPRESSED_ASSETS
+    int z = picture_read_z(path, header, portrait, texture);
+    if (z >= 0) return z;
+#endif
+    fp = fopen(path, "rb");
+    if (!fp) return 0;
+    ok = fread(header,1,8,fp) == 8 && picture_header_ok(header) &&
+         (memcmp(header,"NPR1",4) != 0 || fread(portrait,1,12,fp) == 12) &&
+         read_chunked(texture,512*512*2,fp) == 512*512*2;
+    fclose(fp);
+    return ok;
+}
+
 static int picture_prefetch_thread(SceSize args, void *argp)
 {
-    FILE *fp = fopen(g_prefetch_path, "rb");
-    int ok = 0;
+    int ok;
     (void)args; (void)argp;
     memset(g_prefetch_portrait, 0, sizeof(g_prefetch_portrait));
-    if (fp) {
-        ok = fread(g_prefetch_header,1,8,fp) == 8 && picture_header_ok(g_prefetch_header) &&
-             (memcmp(g_prefetch_header,"NPR1",4) != 0 || fread(g_prefetch_portrait,1,12,fp) == 12) &&
-             read_chunked(g_prefetch_texture,512*512*2,fp) == 512*512*2;
-        fclose(fp);
-    }
+    ok = picture_read(g_prefetch_path, g_prefetch_header, g_prefetch_portrait, g_prefetch_texture);
     g_prefetch_state = ok ? PREFETCH_READY : PREFETCH_FAILED;
     sceKernelExitDeleteThread(0);
     return 0;
@@ -684,9 +801,29 @@ static int picture_cache_has(int key)
     return 0;
 }
 
+/* Pictures with Russian lettering (pic_NNN_ru.p44, from the Russian
+ * fan translation of the PC game): credits, opening cards, game overs,
+ * the newspaper, the "Fin" cards, Will's menu and the town map. */
+static int picture_has_russian(int resource_id)
+{
+    static const unsigned char ru[] = {
+        25, 26, 28, 29, 32, 34, 36, 38, 84, 87, 90, 91, 92, 94, 95, 96, 98, 105, 107, 114, 128
+    };
+    size_t i;
+    if (g_language != 4) return 0;
+    for (i = 0; i < sizeof ru; ++i) if (ru[i] == resource_id) return 1;
+    return 0;
+}
+
+static void picture_path(char *path, size_t size, int resource_id)
+{
+    snprintf(path, size, picture_has_russian(resource_id) ? ASSET_ROOT "pic_%03d_ru.p44"
+                                                          : ASSET_ROOT "pic_%03d.p44", resource_id);
+}
+
 static int picture_cache_key(int resource_id)
 {
-    return (g_language==4 && resource_id>=9 && resource_id<=12) ? -resource_id : resource_id;
+    return resource_id + (picture_has_russian(resource_id) ? 4096 : 0);
 }
 
 /* Starts reading picture resource_id in the background unless it is shown,
@@ -696,10 +833,10 @@ static void picture_prefetch(int resource_id)
     int key, thid;
     picture_prefetch_collect(0);
     if (resource_id < 1 || g_prefetch_state != PREFETCH_IDLE) return;
+    if (resource_id >= 9 && resource_id <= 12) return;   /* controls cards: not shipped */
     key = picture_cache_key(resource_id);
     if (picture_cache_has(key)) return;
-    if (key < 0) snprintf(g_prefetch_path, sizeof(g_prefetch_path), ASSET_ROOT "controls_ru177.p44");
-    else snprintf(g_prefetch_path, sizeof(g_prefetch_path), ASSET_ROOT "pic_%03d.p44", resource_id);
+    picture_path(g_prefetch_path, sizeof(g_prefetch_path), resource_id);
     g_prefetch_texture = memalign(16, 512 * 512 * 2);
     if (!g_prefetch_texture) return;
     g_prefetch_key = key;
@@ -772,8 +909,7 @@ static void picture_show(int number, int resource_id, int origin,
 {
     char path[180];
     unsigned char header[8],portrait_header[12];
-    int portrait=0, russian_controls, cache_key;
-    FILE *fp;
+    int portrait=0, cache_key;
     PictureSlot *slot;
     void *data;
     if (number == 6 && resource_id == 0) {
@@ -787,7 +923,6 @@ static void picture_show(int number, int resource_id, int origin,
     slot = picture_slot(number);
     if (!slot) return; /* PSP-1000 memory cap: max five pictures */
     cache_key = picture_cache_key(resource_id);
-    russian_controls = cache_key < 0;
     /* A prefetch of this very picture is worth waiting for; any other
      * finished one goes to the cache first. */
     {
@@ -800,37 +935,25 @@ static void picture_show(int number, int resource_id, int origin,
         else PERF_COUNT(g_perf_pic_miss);
         PERF_TIME_END(pic, g_perf_pic_us_max);
     }
-    portrait = data && memcmp(header,"NPR1",4)==0;
     if (!data) {
         PERF_TIME_BEGIN(read);
-        snprintf(path, sizeof(path), ASSET_ROOT "pic_%03d.p44", resource_id);
-        if (russian_controls)
-            snprintf(path,sizeof(path),ASSET_ROOT "controls_ru177.p44");
-        fp = fopen(path,"rb");
-        if (!fp) return;
-        if (fread(header,1,8,fp) != 8 ||
-            (memcmp(header,"NP50",4) != 0 && memcmp(header,"NGO1",4) != 0 && memcmp(header,"NPR1",4) != 0)) {
-            fclose(fp);return;
-        }
-        portrait=memcmp(header,"NPR1",4)==0;
-        if(portrait && fread(portrait_header,1,12,fp)!=12) {fclose(fp);return;}
-        if(read_u16_le(header+4)<1 || read_u16_le(header+6)<1 ||
-           read_u16_le(header+4)>512 || read_u16_le(header+6)>512) {fclose(fp);return;}
+        /* One picture is read at a time: let a running prefetch finish
+         * (it goes to the cache). */
+        picture_prefetch_collect(1);
+        picture_path(path, sizeof(path), resource_id);
         data = memalign(16, 512 * 512 * 2);
         if (!data) {
             /* Memory is short: give the cached pictures back first. */
             picture_cache_clear();
             data = memalign(16, 512 * 512 * 2);
         }
-        if (!data) { fclose(fp); return; }
-        if (read_chunked(data,512*512*2,fp) != 512*512*2) {
-            free(data); fclose(fp);return;
-        }
-        fclose(fp);
+        if (!data) return;
+        if (!picture_read(path, header, portrait_header, data)) { free(data); return; }
         sceKernelDcacheWritebackInvalidateAll();
         PERF_TIME_END(read, g_perf_pic_us_max);
         PERF_TIME_LOG(read, 0, "picture %d read from the memory stick in", resource_id);
     }
+    portrait = memcmp(header,"NPR1",4)==0;
     slot->cache_key = cache_key;
     memcpy(slot->cache_header, header, sizeof(slot->cache_header));
     memcpy(slot->cache_portrait, portrait_header, sizeof(slot->cache_portrait));
@@ -850,9 +973,10 @@ static void picture_show(int number, int resource_id, int origin,
      * Game Over resource IDs / dimensions at runtime.  This makes old picture
      * manifests harmless: the 816x624 originals (408x312 PSP assets) are
      * always fitted inside 480x272 instead of being cropped at y=-20. */
+    /* The newspaper (98) and the town maps (127, 128) are taller than the
+     * screen: shown whole, at their own shape, on black. */
     slot->fit_screen =
-        (memcmp(header,"NGO1",4) == 0) ||
-        (resource_id == 9 && slot->w == SCREEN_W && slot->h == SCREEN_H) ||
+        (memcmp(header,"NGO1",4) == 0) || (!portrait && (resource_id == 98 || resource_id == 127 || resource_id == 128)) ||
         (resource_id >= 90 && resource_id <= 97) ||
         (!portrait && number == 11 && slot->w == 408 && slot->h == 312);
     slot->texture=data;
@@ -902,12 +1026,24 @@ static void draw_fog_a1_overlay(int effect_active)
     sceGuTexWrap(GU_REPEAT, GU_CLAMP);
     sceGuColor(0xFFFFFFFF);
 
-    /* One complete 512-texel fog period is mapped across the whole PSP screen.
-     * Sampling beyond u=512 wraps seamlessly to the same strip. */
-    draw_bound_rect(
-        u, 0.0f, 512.0f, (float)SCREEN_H,
-        0.0f, 0.0f, (float)SCREEN_W, (float)SCREEN_H
-    );
+    /* The strip squeezes the PC's 816x624 into 512x272, flatter than the
+     * screen's shape; 60% of the period fills the width, so the pattern is
+     * drawn larger than in its PC proportions, where it was hard to see on
+     * the small screen. The smoke is two bands, at the top and the bottom
+     * (the middle is clear): each half of the screen shows its band a
+     * quarter taller, anchored at its edge, so the smoke reaches a little
+     * further in. Sampling beyond u=512 wraps to the same strip. */
+    {
+        const float half_v = (float)SCREEN_H * 0.5f / 1.25f;
+        draw_bound_rect(
+            u, 0.0f, 512.0f * 0.6f, half_v,
+            0.0f, 0.0f, (float)SCREEN_W, (float)SCREEN_H * 0.5f
+        );
+        draw_bound_rect(
+            u, (float)SCREEN_H - half_v, 512.0f * 0.6f, half_v,
+            0.0f, (float)SCREEN_H * 0.5f, (float)SCREEN_W, (float)SCREEN_H * 0.5f
+        );
+    }
 
     /* Restore the canonical pixel-art state immediately.  In 0.7.7 the fog
      * left GU_LINEAR active, and because GU state persists between frames the

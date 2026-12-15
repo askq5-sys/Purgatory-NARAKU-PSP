@@ -249,6 +249,17 @@ static int se_thread(SceSize args, void *argp)
             }
             got = frames * 4;
         }
+        if (!cut && got < request_bytes) {
+            /* The sound's natural end: a sound that stops on a loud sample
+             * jumps to the silence after it, a click. The last 1.5 ms fade. */
+            size_t frames = got / 4, n = frames < 64 ? frames : 64, i;
+            for (i = 0; i < n; ++i) {
+                size_t f = frames - n + i;
+                int k = (int)(n - i);
+                buffer[2 * f] = (int16_t)(buffer[2 * f] * k / (int)(n + 1));
+                buffer[2 * f + 1] = (int16_t)(buffer[2 * f + 1] * k / (int)(n + 1));
+            }
+        }
         if (got < SE_BYTES)
             memset((uint8_t *)buffer + got, 0, SE_BYTES - got);
         if (job->fade_bytes && job->max_bytes) {
@@ -267,7 +278,7 @@ static int se_thread(SceSize args, void *argp)
             }
         }
         {
-            int vol = PSP_AUDIO_VOLUME_MAX * g_se_volume / 100;
+            int vol = PSP_AUDIO_VOLUME_MAX * g_se_volume / 100 * job->volume_percent / 100;
             if (vol < 0) vol = 0;
             if (vol > PSP_AUDIO_VOLUME_MAX) vol = PSP_AUDIO_VOLUME_MAX;
 #ifdef NARAKU_PERF_HUD
@@ -296,6 +307,9 @@ static int se_thread(SceSize args, void *argp)
     return 0;
 }
 
+/* Percent of the SE volume for the next sound started, then back to 100. */
+static int g_se_next_volume_percent = 100;
+
 static void play_se_async_limited(const char *path, size_t max_bytes, size_t fade_bytes)
 {
     SeJob job;
@@ -308,6 +322,8 @@ static void play_se_async_limited(const char *path, size_t max_bytes, size_t fad
     strncpy(job.path, path, sizeof(job.path) - 1);
     job.max_bytes = max_bytes;
     job.fade_bytes = fade_bytes;
+    job.volume_percent = g_se_next_volume_percent;
+    g_se_next_volume_percent = 100;
 #ifdef NARAKU_PERF_HUD
     job.queued = sceKernelGetSystemTimeWide();
 #endif

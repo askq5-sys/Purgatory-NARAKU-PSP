@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SOURCE_GAME="${1:-/mnt/c/Users/Rgood/Documents/PPSSPP/PSP/GAME/NARAKU}"
-DEST_GAME="${2:-/mnt/c/Users/Rgood/Documents/PPSSPP/PSP/GAME/NARAKU_MARKET}"
+SOURCE_GAME="${1:-${NARAKU_GAME:-$HOME/Documents/PPSSPP/PSP/GAME/NARAKU}}"
+DEST_GAME="${2:-${SOURCE_GAME%/}_MARKET}"
 
 test -d "$SOURCE_GAME/assets"
 test -f "$SOURCE_GAME/EBOOT.PBP"
@@ -33,8 +33,7 @@ cd "$BUILD_DIR"
 # (Options > Debug mode turns them on); every option is passed so nothing an
 # earlier build left in the CMake cache leaks in.
 psp-cmake -DNARAKU_COMPRESSED_ASSETS=ON -DNARAKU_GAME_DIR=NARAKU \
-    -DNARAKU_PERF_HUD=ON -DNARAKU_DIAG_LOG=ON -DNARAKU_DEBUG_DEFAULT_ON=OFF -DNARAKU_HUD_HIDDEN=OFF \
-    -DNARAKU_BOOT_DIAGNOSTICS=OFF \
+    -DNARAKU_PERF_HUD=ON -DNARAKU_DIAG_LOG=ON -DNARAKU_DEBUG_DEFAULT_ON=OFF \
     -DNARAKU_SWIZZLE_TEXTURES="${NARAKU_SWIZZLE_TEXTURES:-ON}" \
     -DNARAKU_HALF_TILES="${NARAKU_HALF_TILES:-ON}" -DNARAKU_PALETTE_FOG="${NARAKU_PALETTE_FOG:-ON}" ..
 if ! grep -q 'NARAKU_GAME_DIR' CMakeFiles/naraku_psp.dir/flags.make; then
@@ -51,8 +50,9 @@ trap 'rm -rf "$STAGE"' EXIT
 python3 "$ROOT_DIR/tools/pack_market_assets.py" "$SOURCE_GAME/assets" "$STAGE/assets"
 # One archive instead of ~1000 files: each file opened on a memory stick
 # costs 10-50 ms (runtime/asset_pack.h).
+python3 "$ROOT_DIR/tools/prepare_title.py" "$STAGE/assets" "$ROOT_DIR/xmb/TITLE.PNG"
 python3 "$ROOT_DIR/tools/build_asset_pack.py" "$STAGE/assets" --remove-loose
-cp EBOOT.PBP "$STAGE/EBOOT.PBP"
+cp EBOOT.PBP naraku_led.prx "$STAGE/"
 
 # Replace generated assets and executable only; saves/config are untouched.
 OLD_ASSETS="$DEST_GAME/.market-assets-old.$$"
@@ -65,5 +65,6 @@ if ! mv "$STAGE/assets" "$DEST_GAME/assets"; then
     exit 1
 fi
 rm -rf "$OLD_ASSETS"
+mv -f "$STAGE/naraku_led.prx" "$DEST_GAME/naraku_led.prx"
 mv -f "$STAGE/EBOOT.PBP" "$DEST_GAME/EBOOT.PBP"
 echo "Compressed market build deployed to: $DEST_GAME"

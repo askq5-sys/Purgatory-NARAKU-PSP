@@ -48,6 +48,17 @@ static const uint8_t *font_find_glyph(uint32_t cp)
     int hi = g_font.glyph_count - 1;
     const uint8_t *base = g_font.map_bin + FONT_MAP_HEADER_BYTES;
 
+    /* U+001F in the Russian text is a space that does not break a line: it
+     * keeps one-letter words with the next word and particles such as "ж"
+     * with the word before ("Что ж"). It is drawn as a space. */
+    if (cp == 0x1Fu) cp = ' ';
+    /* Russian text draws ASCII punctuation, digits and Latin letters in the
+     * Russian font when the pack has them (U+E021..U+E07E): the game's own
+     * are monospaced and stood apart from the proportional letters. */
+    if (g_language == 4 && cp > 0x20u && cp < 0x7Fu) {
+        const uint8_t *ru = font_find_glyph(cp + 0xE000u);
+        if (ru) return ru;
+    }
     while (lo <= hi) {
         int mid = (lo + hi) / 2;
         const uint8_t *rec = base + (size_t)mid * FONT_GLYPH_BYTES;
@@ -92,8 +103,15 @@ static uint32_t utf8_next_cp(const char **pp, const char *end)
     return (uint32_t)'?';
 }
 
-/* Exact 0..31 text palette sampled from NARAKU's original Window.png. */
-static const uint8_t g_text_palette[32][3] = {
+/* Exact 0..31 text palette sampled from NARAKU's original Window.png;
+ * the window skin lacks the colours Russian text gives three items: 32 dark
+ * red (the demonic axe), 33 hemp (the rope), 34 pale azure (the secret key). */
+/* Lines on a white screen (the endings' "END 3/7 Back Alive", "Thank you
+ * for playing"): with no window and no outline, white text there cannot be
+ * read, so the plain colour is drawn near black instead (vm_wait_text_page). */
+static int g_message_ink_dark;
+
+static const uint8_t g_text_palette[35][3] = {
     {255,255,255},{32,160,214},{255,120,76},{102,204,64},
     {153,204,255},{204,192,255},{255,255,160},{128,128,128},
     {192,192,192},{32,128,204},{255,56,16},{0,160,16},
@@ -101,7 +119,8 @@ static const uint8_t g_text_palette[32][3] = {
     {132,170,255},{255,255,64},{255,32,32},{32,32,64},
     {224,128,64},{240,192,64},{64,128,192},{64,192,240},
     {128,255,128},{192,128,128},{128,128,255},{255,128,255},
-    {0,160,64},{0,224,96},{160,96,224},{192,128,255}
+    {0,160,64},{0,224,96},{160,96,224},{192,128,255},
+    {176,24,24},{206,152,92},{120,206,255}
 };
 
 static void bind_font_page_color(int page, int r, int g, int b)
@@ -200,7 +219,7 @@ static int parse_text_color_escape(const char **pp, const char *end, int *out_in
     if (!digits || p >= end || *p != ']') return 0;
     ++p;
     if (value < 0) value = 0;
-    if (value > 31) value = 31;
+    if (value > 34) value = 34;
     *out_index = value;
     *pp = p;
     return 1;
@@ -306,7 +325,7 @@ static void rasterize_glyph_to_message_surface(
     adv = (int)rec[7];
     if (page < 0 || page >= g_font.page_count || !g_font.pages[page]) return;
     if (color_index < 0) color_index = 0;
-    if (color_index > 31) color_index = 31;
+    if (color_index > 34) color_index = 34;   /* the last entry of g_text_palette */
 
     sx = (slot % FONT_COLS) * FONT_CELL_W;
     sy = (slot / FONT_COLS) * FONT_CELL_H;
@@ -314,6 +333,7 @@ static void rasterize_glyph_to_message_surface(
     r = g_text_palette[color_index][0];
     g = g_text_palette[color_index][1];
     b = g_text_palette[color_index][2];
+    if (color_index == 0 && g_message_ink_dark) r = g = b = 40;
 
     /* Sample the source alpha at destination pixel centres, just like the
      * linearly filtered menu font. Keep the cached RGBA surface so inline
@@ -384,9 +404,31 @@ static int message_word_width(const char *p, const char *end, float scale)
     return width;
 }
 
+/* Russian intertitles ("- Тем временем... -" on a black screen, with no
+ * window or a dimmed one, set by vm_wait_text()) are centred line by line
+ * and sit a little higher. */
+static int g_runtime_message_centred;
+
+static int message_line_width(const char *p, const char *end, float scale)
+{
+    int width = 0, color = 0;
+    while (p < end) {
+        const uint8_t *rec;
+        uint32_t cp;
+        if (parse_text_color_escape(&p, end, &color)) continue;
+        cp = utf8_next_cp(&p, end);
+        if (cp == '\n') break;
+        if (cp == '\r') continue;
+        rec = font_find_glyph(cp);
+        if (!rec) rec = font_find_glyph((uint32_t)'?');
+        width += rec ? (int)(rec[7] * scale) : 5;
+    }
+    return width;
+}
+
 static void rasterize_utf8_wrapped_to_message_surface(
     const char *text, size_t len,
-    int start_x, int start_y, int max_x, int max_lines, float scale)
+    int start_x, int start_y, int max_x, int max_lines, float scale, int centred)
 {
     const char *p = text;
     const char *end = text + len;
@@ -395,6 +437,7 @@ static void rasterize_utf8_wrapped_to_message_surface(
     int line = 0;
     int color_index = 0;
     int in_word = 0;
+    int line_start = 1;
 
     while (p < end && line < max_lines) {
         const char *before = p;
@@ -402,6 +445,12 @@ static void rasterize_utf8_wrapped_to_message_surface(
         const uint8_t *rec;
         int adv;
         int parsed_color = color_index;
+
+        if (centred && line_start) {
+            int w = message_line_width(p, end, scale);
+            if (w < max_x - start_x) x = start_x + (max_x - start_x - w) / 2;
+            line_start = 0;
+        }
 
         if (parse_text_color_escape(&p, end, &parsed_color)) {
             color_index = parsed_color;
@@ -422,6 +471,7 @@ static void rasterize_utf8_wrapped_to_message_surface(
             x = start_x;
             y += 14;
             ++line;
+            line_start = 1;
             continue;
         }
 
@@ -507,14 +557,15 @@ static void rebuild_runtime_message_surface(void)
         rasterize_utf8_wrapped_to_message_surface(
             g_runtime_speaker, g_runtime_speaker_len,
             MESSAGE_BOX_X + 8, (runtime_name_y() + 5) - MESSAGE_SURFACE_Y,
-            MESSAGE_BOX_X + runtime_speaker_width() - 6, 1, 0.75f
+            MESSAGE_BOX_X + runtime_speaker_width() - 6, 1, 0.75f, 0
         );
     }
     if (g_runtime_message && g_runtime_message_len > 0) {
         rasterize_utf8_wrapped_to_message_surface(
             g_runtime_message, g_runtime_message_len,
-            MESSAGE_BOX_X + 9, runtime_message_text_y() - MESSAGE_SURFACE_Y,
-            MESSAGE_BOX_X + MESSAGE_BOX_W - 9, 3, 0.55f
+            MESSAGE_BOX_X + 9,
+            runtime_message_text_y() - MESSAGE_SURFACE_Y - (g_runtime_message_centred ? 8 : 0),
+            MESSAGE_BOX_X + MESSAGE_BOX_W - 9, 3, 0.55f, g_runtime_message_centred
         );
     }
 
@@ -585,7 +636,10 @@ static void draw_utf8_wrapped(
             if (line >= max_lines) break;
         }
 
-        if (cp == ' ') {
+        /* A long scroll (the credits) is laid out whole, but only the lines
+         * on screen are drawn. */
+        if (y >= SCREEN_H) break;
+        if (cp == ' ' || y + FONT_CELL_H * 0.75f < 0.0f) {
             x += adv;
         } else {
             const uint8_t *rgb = g_text_palette[color_index];
@@ -626,6 +680,20 @@ static void draw_message_window_reveal(float x, float y, float w, float h, int a
 
 static int g_choice_window_width = 96;
 
+/* The save-point menus (Save / Load / Return to Title / Settings / Back)
+ * show their art as picture 60 (resources 109 to 115): the art keeps to the
+ * left edge, as on the PC, and the list on the black right side is larger. */
+static int save_menu_picture_shown(void)
+{
+    int i;
+    for (i = 0; i < MAX_ACTIVE_PICTURES; ++i)
+        if (g_pictures[i].number == 60 && g_pictures[i].resource_id >= 109 &&
+            g_pictures[i].resource_id <= 115) return 1;
+    return 0;
+}
+static float choice_text_scale(void) { return save_menu_picture_shown() ? 0.7f : 0.55f; }
+static int choice_row_height(void) { return save_menu_picture_shown() ? 21 : 16; }
+
 static void rebuild_choice_text_surface(void)
 {
     int i, width = 0;
@@ -637,11 +705,11 @@ static void rebuild_choice_text_surface(void)
             if (parse_text_color_escape(&p, end, &color)) continue;
             rec = font_find_glyph(utf8_next_cp(&p, end));
             if (!rec) rec = font_find_glyph('?');
-            line_width += rec ? (int)(rec[7] * 0.55f) : 5;
+            line_width += rec ? (int)(rec[7] * choice_text_scale()) : 5;
         }
         if (line_width > width) width = line_width;
     }
-    g_choice_window_width = width + 24;
+    g_choice_window_width = width + (save_menu_picture_shown() ? 32 : 24);
     if (g_choice_window_width < 96) g_choice_window_width = 96;
     if (g_choice_window_width > SCREEN_W) g_choice_window_width = SCREEN_W;
 }
@@ -650,6 +718,7 @@ static void draw_choice_text(int index, float x, float y)
 {
     const char *p = g_choice_labels[index], *end = p + g_choice_lengths[index];
     int color = 0;
+    float scale = choice_text_scale();
     FontRun run = {0, 0};
     while (p < end) {
         const uint8_t *rec;
@@ -663,10 +732,11 @@ static void draw_choice_text(int index, float x, float y)
         font_run_glyph(&run, rec[4]);
         tint = 0xff000000u | g_text_palette[color][0] |
             (g_text_palette[color][1] << 8) | (g_text_palette[color][2] << 16);
+        if ((g_choice_disabled >> index) & 1u) tint = 0xff808080u;   /* greyed */
         draw_bound_rect_color((slot % FONT_COLS) * FONT_CELL_W,
             (slot / FONT_COLS) * FONT_CELL_H, adv, FONT_CELL_H,
-            x, y, adv * 0.55f, FONT_CELL_H * 0.55f, tint);
-        x += (int)(adv * 0.55f);
+            x, y, adv * scale, FONT_CELL_H * scale, tint);
+        x += (int)(adv * scale);
     }
     sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
     sceGuTexFilter(GU_NEAREST, GU_NEAREST);
@@ -674,25 +744,26 @@ static void draw_choice_text(int index, float x, float y)
 
 static void draw_runtime_choice_overlay(void)
 {
-    int i;
+    int i, row = choice_row_height(), big = save_menu_picture_shown();
     float h, x, y;
     if (!g_choice_active) return;
-    h = g_choice_count * 16 + 12;
+    h = g_choice_count * row + 12;
     x = g_choice_position==0?0:g_choice_position==1?
-        (SCREEN_W-g_choice_window_width)*0.5f:SCREEN_W-g_choice_window_width;
+        (SCREEN_W-g_choice_window_width)*0.5f:SCREEN_W-g_choice_window_width-(big?8:0);
     /* Original Window_ChoiceList.windowY anchors above the bottom message box,
      * even when that box is currently closed. Default choice position is right. */
     y = MESSAGE_BOX_Y>=SCREEN_H/2?MESSAGE_BOX_Y-h:MESSAGE_BOX_Y+MESSAGE_BOX_H;
+    if (big) y = (SCREEN_H - h) * 0.5f;
     if (y < 0) y = 0;
-    if(g_choice_background==0)draw_naraku_window(x,y,g_choice_window_width,h,g_window_opacity);
+    if(g_choice_background==0)draw_naraku_window(x,y,g_choice_window_width,h,MESSAGE_WINDOW_OPACITY);
     else if(g_choice_background==1)draw_solid_rect(x,y,g_choice_window_width,h,0,0,0,190);
     for (i = 0; i < g_choice_count; ++i) {
         if (i == g_choice_cursor)
-            draw_solid_rect(x + 5, y + 6 + i * 16,
-                g_choice_window_width - 10, 16, 160, 0, 0, 150);
+            draw_solid_rect(x + 5, y + 6 + i * row,
+                g_choice_window_width - 10, row, 160, 0, 0, 150);
     }
     for (i = 0; i < g_choice_count; ++i)
-        draw_choice_text(i, x + 10, y + 6 + i * 16);
+        draw_choice_text(i, x + (big ? 14 : 10), y + 6 + i * row + (big ? 1 : 0));
 }
 
 /* Original number-input command, adapted to the PSP direction buttons. */
@@ -701,7 +772,7 @@ static void draw_runtime_number_overlay(void)
     int i, divisor=1;
     float w=g_number_digits*20+24,x=(SCREEN_W-w)*0.5f,y=MESSAGE_BOX_Y-38;
     if(!g_number_active)return;
-    draw_naraku_window(x,y,w,36,g_window_opacity);
+    draw_naraku_window(x,y,w,36,MESSAGE_WINDOW_OPACITY);
     draw_solid_rect(x+12+g_number_cursor*20,y+8,20,20,160,0,0,150);
     FontRun run={0,0};
     for(i=1;i<g_number_digits;++i)divisor*=10;
@@ -718,27 +789,51 @@ static void draw_runtime_number_overlay(void)
     set_pixel_art_texture_state();
 }
 
+/* A message on a dimmed strip: the strip hugs its widest line instead of
+ * taking the full window width. */
+static int runtime_dim_width(void)
+{
+    int widest = 0, line = 0;
+    const char *q = g_runtime_message, *qe = q + g_runtime_message_len;
+    while (q && q < qe) {
+        uint32_t cp;
+        const uint8_t *rec;
+        int color;
+        if (parse_text_color_escape(&q, qe, &color)) continue;
+        cp = utf8_next_cp(&q, qe);
+        if (cp == '\n') { line = 0; continue; }
+        rec = font_find_glyph(cp);
+        line += rec ? (int)(rec[7] * 0.55f) : 5;
+        if (line > widest) widest = line;
+    }
+    widest = widest ? widest + 22 : MESSAGE_BOX_W;
+    return widest > MESSAGE_BOX_W ? MESSAGE_BOX_W : widest;
+}
+
 static void draw_runtime_message_overlay(void)
 {
     float top;
     int has_speaker;
+    /* Screen effects: the window flinches with a screen shake (screams,
+     * blows), which in the original moves only the map. */
+    const float dx = g_screen_fx ? g_screen_shake_x * 0.6f : 0.0f;
     if (!g_runtime_message_active || g_runtime_message_openness <= 0) return;
 
     has_speaker = g_runtime_speaker && g_runtime_speaker_len > 0;
     top = MESSAGE_BOX_Y;
 
     if (g_runtime_message_background==1)
-        draw_solid_rect(MESSAGE_BOX_X,top,MESSAGE_BOX_W,MESSAGE_BOX_H,0,0,0,190);
+        draw_solid_rect((MESSAGE_BOX_X + dx),top,(float)runtime_dim_width(),MESSAGE_BOX_H,0,0,0,190);
     if (!g_runtime_message_transparent && g_runtime_message_background==0)
-        draw_message_window_reveal(MESSAGE_BOX_X, top, MESSAGE_BOX_W,
-                               MESSAGE_BOX_H, g_window_opacity);
+        draw_message_window_reveal((MESSAGE_BOX_X + dx), top, MESSAGE_BOX_W,
+                               MESSAGE_BOX_H, MESSAGE_WINDOW_OPACITY);
 
     if (has_speaker && !g_runtime_message_transparent && g_runtime_message_background==0) {
         /* Separate name plate, matching the small bordered speaker box in the
          * original rather than consuming the first line of the message box. */
-        draw_message_window_reveal(MESSAGE_BOX_X, runtime_name_y(),
+        draw_message_window_reveal((MESSAGE_BOX_X + dx), runtime_name_y(),
                                    runtime_speaker_width(), MESSAGE_NAME_H,
-                                   g_window_opacity);
+                                   MESSAGE_WINDOW_OPACITY);
     }
 
     if (g_runtime_message_openness < 255) return;
@@ -752,7 +847,7 @@ static void draw_runtime_message_overlay(void)
         sceGuColor(0xFFFFFFFF);
         draw_bound_rect(
             0.0f, 0.0f, MESSAGE_SURFACE_W, MESSAGE_SURFACE_H,
-            MESSAGE_SURFACE_X, MESSAGE_SURFACE_Y,
+            MESSAGE_SURFACE_X + dx, MESSAGE_SURFACE_Y,
             MESSAGE_SURFACE_W / MESSAGE_SURFACE_SCALE,
             MESSAGE_SURFACE_H / MESSAGE_SURFACE_SCALE
         );
@@ -760,12 +855,12 @@ static void draw_runtime_message_overlay(void)
     } else {
         if (has_speaker)
             draw_utf8_wrapped(g_runtime_speaker, g_runtime_speaker_len,
-                              MESSAGE_BOX_X + 8, top - MESSAGE_NAME_H + 5,
-                              MESSAGE_BOX_X + runtime_speaker_width() - 6, 1);
+                              (MESSAGE_BOX_X + dx) + 8, top - MESSAGE_NAME_H + 5,
+                              (MESSAGE_BOX_X + dx) + runtime_speaker_width() - 6, 1);
         if (g_runtime_message && g_runtime_message_len > 0)
             draw_utf8_wrapped(g_runtime_message, g_runtime_message_len,
-                              MESSAGE_BOX_X + 9, runtime_message_text_y(),
-                              MESSAGE_BOX_X + MESSAGE_BOX_W - 9, 3);
+                              (MESSAGE_BOX_X + dx) + 9, runtime_message_text_y(),
+                              (MESSAGE_BOX_X + dx) + MESSAGE_BOX_W - 9, 3);
     }
 
 }

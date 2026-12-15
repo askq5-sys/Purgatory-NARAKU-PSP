@@ -3,6 +3,23 @@
 static uint8_t *g_russian;
 static size_t g_russian_size;
 static uint32_t g_russian_count;
+/* The map being played: a key written "@NNN:key" applies on map NNN only,
+ * before the plain key, for a line translated differently in one place. */
+static int g_russian_map;
+
+static const uint8_t *russian_find(const char *key)
+{
+    int lo=0,hi=(int)g_russian_count-1;
+    while(lo<=hi) {
+        int mid=(lo+hi)/2;
+        const uint8_t *r=g_russian+8+mid*12;
+        int cmp=strcmp(key,(char *)g_russian+read_u32_le(r));
+        if(cmp<0)hi=mid-1;
+        else if(cmp>0)lo=mid+1;
+        else return r;
+    }
+    return NULL;
+}
 
 static int init_russian(void)
 {
@@ -25,10 +42,12 @@ static int russian_lookup(const char **text,size_t *length)
 {
     size_t i=0,n=0,len=*length;
     char *key;
-    int lo=0,hi=(int)g_russian_count-1;
+    const uint8_t *r=NULL;
     if(g_language!=4 || !g_russian || !text || !*text || !len)return 0;
-    key=(char *)malloc(len+1);
+    key=(char *)malloc(len+9);
     if(!key)return 0;
+    if(g_russian_map>0 && g_russian_map<1000)
+        n=(size_t)sprintf(key,"@%03d:",g_russian_map);
     while(i<len) {
         unsigned char c=(unsigned char)(*text)[i];
         if(c=='\\' && i+1<len) {
@@ -44,18 +63,12 @@ static int russian_lookup(const char **text,size_t *length)
         key[n++]=(char)(c>='A'&&c<='Z'?c+32:c);++i;
     }
     key[n]=0;
-    while(lo<=hi) {
-        int mid=(lo+hi)/2;
-        const uint8_t *r=g_russian+8+mid*12;
-        int cmp=strcmp(key,(char *)g_russian+read_u32_le(r));
-        if(cmp<0)hi=mid-1;
-        else if(cmp>0)lo=mid+1;
-        else {
-            *text=(char *)g_russian+read_u32_le(r+4);*length=read_u32_le(r+8);
-            free(key);return 1;
-        }
-    }
-    free(key);return 0;
+    if(key[0]=='@') {
+        r=russian_find(key);
+        if(!r)r=russian_find(key+5);
+    } else r=russian_find(key);
+    if(r){*text=(char *)g_russian+read_u32_le(r+4);*length=read_u32_le(r+8);}
+    free(key);return r!=NULL;
 }
 
 static int vm_text_language(int lang){return lang==4?0:lang;}

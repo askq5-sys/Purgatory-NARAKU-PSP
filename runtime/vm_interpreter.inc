@@ -308,6 +308,26 @@ static void load_common_vm(void)
         fatal_error("Bad Common Event table");
 }
 
+/* A secret death on Map023 (not in the PC game). Enri wakes up hanging
+ * (switch 20 on, 316 not yet: a run of messages, each pressed through, the
+ * rope creaking between them). If nothing is pressed on one of them for a
+ * minute, the game cuts, without a fade, to Map027: the same room, where
+ * the killer walks in and kills her, as after his catch on Map024. The low
+ * drone both rooms play goes on without starting over (g_bgm_keep_once). */
+#define HANGING_IDLE_FRAMES 3600
+static int g_bgm_keep_once;
+static int vm_hanging_tick(const MapState *m, uint32_t buttons)
+{
+    static int idle;
+    if (g_hanging_death) return 2;      /* the rest of the message, if any */
+    if (buttons == ~0u) { idle = 0; return 0; }
+    if (!m || m->id != 23 || !g_switches[20] || g_switches[316]) return 0;
+    idle = buttons ? 0 : idle + 1;
+    if (idle < HANGING_IDLE_FRAMES) return 0;
+    g_hanging_death = 1;
+    return 2;
+}
+
 static int vm_execute_page(
     MapState *m, const VmEventRecord *ev, const VmPageRecord *pg,
     void *char_atlas, int lang,
@@ -375,6 +395,7 @@ static int vm_execute_page(
     if (!cmd_copy) return 0;
     if (pg->cmd_size)
         memcpy(cmd_copy, m->vm_commands + pg->cmd_offset, (size_t)pg->cmd_size);
+    g_text_wait_tick = vm_hanging_tick;
     source_map_id = m->id;
     source_event_id = ev ? ev->event_id : 0;
     g_vm_position_owner=m;g_vm_tile_x=tile_x;g_vm_tile_y=tile_y;g_vm_direction=direction_row;
@@ -440,6 +461,15 @@ static int vm_execute_page(
                 p < end && (*p == VM_OP_TEXT || *p == VM_OP_TEXT_TRANSPARENT || *p==VM_OP_TEXT_STYLE)
             );
             g_runtime_message_transparent=0;g_runtime_message_background=0;
+            if (g_hanging_death) {
+                g_hanging_death = 0;
+                g_runtime_message_active = 0;
+                g_bgm_keep_once = 1;
+                if (vm_transfer_player(m, char_atlas, tile_x, tile_y, direction_row, 27, 7, 4, 0, 0))
+                    did_transfer = 1;
+                g_heart_racing = 1;
+                goto vm_done;
+            }
         } else if (op == VM_OP_NUMBER_INPUT) {
             int id,digits;
             if(end-p<3)break;
@@ -536,6 +566,18 @@ static int vm_execute_page(
              * cue while avoiding the unnecessary one-second pause. */
             if (source_map_id == 13 && source_event_id == 69 && frames == 60)
                 frames = 12;
+            /* Map110 and Map079, the credits after the rescue and the
+             * demonification endings: four seconds of a plain screen before
+             * the first picture fades in read as a hang on the PSP; one
+             * second keeps the pause. */
+            if ((source_map_id == 110 || source_map_id == 79) && source_event_id == 1 && frames == 240)
+                frames = 60;
+            /* Map109, the rescue ending: the screen has turned white
+             * before and after its last line; a second, then two more, of
+             * plain white is too long on the PSP. A third of each remains. */
+            if (source_map_id == 109 && source_event_id >= 22 && source_event_id <= 25 &&
+                (frames == 60 || frames == 120))
+                frames /= 3;
             vm_wait_frames(frames, m, char_atlas, *tile_x, *tile_y, *direction_row);
         } else if (op == VM_OP_TRANSFER) {
             int dest_map, dest_x, dest_y, direction, fade;
@@ -561,7 +603,15 @@ static int vm_execute_page(
             pitch = (int)p[3];
             pan = (int)p[4] - 100;
             p += 5;
+            /* Map015's tentacle sounds, 5 percent quieter. */
+            if (source_map_id == 15 && (se_id == 1011 || se_id == 1072))
+                g_se_next_volume_percent = 95;
             play_vm_se_params(se_id, volume, pitch, pan);
+            /* Enri's heart stops at the blow that kills her: bonecrush5,
+             * the killer's second blow on Map027 and Map049-053 (after his
+             * catch), the last on Map062 (the bad ending) and Map067/068.
+             * (On Map009 it is Enri hacking at the wall of flesh.) */
+            if (se_id == 1133 && m->id != 9) g_heart_stopped = 1;
         } else if (op == VM_OP_ITEM) {
             int item_id;
             int16_t delta;
@@ -620,6 +670,7 @@ static int vm_execute_page(
             int direction,distance,speed,wait;
             if(end-p<4)break;
             direction=p[0];distance=p[1];speed=p[2];wait=p[3];p+=4;
+            g_map_scroll_ease = m->id == 30 ? 2 : 1;
             vm_begin_map_scroll(direction,distance,speed);
             if(wait)vm_wait_frames(g_map_scroll_total,m,char_atlas,*tile_x,*tile_y,*direction_row);
         } else if (op == VM_OP_SHAKE) {
@@ -657,10 +708,12 @@ static int vm_execute_page(
             if (bgm_id >= 1000) {
                 char path[180];
                 snprintf(path,sizeof(path),ASSET_ROOT "bgm_exact_%04d.pcm",bgm_id);
-                set_bgm_track(path);
+                if (!(g_bgm_keep_once && strcmp(path, g_bgm_path) == 0 && !g_bgm_fade_us))
+                    set_bgm_track(path);
             }
             else if (bgm_id == 1) set_bgm_track(BGM_PATH);
             else if (bgm_id == 2) set_bgm_track("");
+            g_bgm_keep_once = 0;
         } else if (op == VM_OP_FADE_BGM) {
             int seconds;
             if (end - p < 2) break;
@@ -794,6 +847,9 @@ static int vm_execute_page(
             if(p[21]) { x=(x>=0 && x<MAX_VARIABLES)?g_variables[x]:0;
                          y=(y>=0 && y<MAX_VARIABLES)?g_variables[y]:0; }
             p+=22;
+            /* Map110, the rescue ending's last picture fading into white over
+             * ten seconds before its closing lines: four are enough. */
+            if (source_map_id == 110 && id == 10 && duration == 600) duration = 240;
             move_picture_start(picture_slot(id),origin,x,y,zx,zy,alpha,blend,duration,easing);
             if(wait) vm_wait_frames(duration,m,char_atlas,*tile_x,*tile_y,*direction_row);
         } else if (op == VM_OP_SHOW_PICTURE) {
@@ -870,6 +926,7 @@ static int vm_execute_page(
             p += 3;
             if (count < 1 || count > 6) break;
             q = p;
+            g_choice_disabled = 0;
             for (ci = 0; ci < count; ++ci) {
                 uint16_t lens[4];
                 if (end - q < 8) goto vm_done;
@@ -881,6 +938,11 @@ static int vm_execute_page(
                         g_choice_labels[ci] = (const char *)q;
                         g_choice_lengths[ci] = lens[li];
                     }
+                    /* The pause menu's Load (its English text, in every
+                     * language) is greyed while there is no save, as
+                     * Continue on the title screen. */
+                    if (li == 0 && lens[li] == 4 && !memcmp(q, "Load", 4) && !any_save_slots_kept())
+                        g_choice_disabled |= 1u << ci;
                     q += lens[li];
                 }
             }
@@ -924,6 +986,11 @@ static int vm_execute_page(
             } else if (scene_id == SCENE_LOAD) {
                 ProgressState loaded_state;
                 if (ui_save_load_scene(0, 0, 0, 0, 0, &loaded_state)) {
+                    /* As a load from the title: the music and sounds of the
+                     * scene left (Will's house, say) must not go on in the
+                     * save's. */
+                    set_bgm_track(BGM_PATH);
+                    ++g_se_generation;
                     if (!load_map(m, loaded_state.map_id))
                         fatal_error("Could not load selected save map");
                     *tile_x = loaded_state.tile_x;

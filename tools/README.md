@@ -52,7 +52,12 @@ reproduces `assets/`. Later scripts reuse `prepare_world_v060.py`.
 | `prepare_portraits_v132.py` | Dialogue portraits |
 | `prepare_stage_v*.py` | Maps added in that version (each imports its exact-audio script) |
 | `prepare_arena_door_v147.py` | Map069 door passage data |
-| `prepare_russian_v177.py`, `pack_russian_v177.py` | Russian dictionary and Cyrillic glyphs (`ru_*.json`, `ru_translation.tsv`) |
+| `prepare_russian_v177.py`, `pack_russian_v177.py` | Russian dictionary and Cyrillic glyphs (`ru_*.json`, `ru_translation.tsv`); `NARAKU_RU_FONT` draws the letters with another font (the Russian fan translation's Palatino Linotype) |
+| `half_char_atlases.py` | Player atlases at the size they are drawn (`*_half.rgba8888`) |
+| `walk_sheets_2d.py` | Walking frames for the nun and the church knights on Map128/138 |
+| `event_marker_ru.py` | Map092's Russian "Event" marker redrawn at 1:1 screen pixels (drawn full size in Russian) |
+| `prepare_title.py` | Apply the local title card to plain and compressed language textures |
+| `russian_art.py` | Russian lettering in pictures, tiles and sprites from the Russian fan translation of the PC game |
 | `decrypt_mz.py`, `png_to_psp.py` | Decrypt an RPG Maker MZ image; convert a PNG to a raw PSP texture |
 
 `verify_parity_v056.py`, `verify_parity_v060.py` and `verify_v079.py` print

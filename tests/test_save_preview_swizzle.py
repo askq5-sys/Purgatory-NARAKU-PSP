@@ -1,4 +1,4 @@
-"""The save-slot preview of the player is cut from the player's atlas,
+"""The save-slot preview of the player is cut from the player's (half-size) atlas,
 which is kept swizzled for the GE: the preview must hold the same texels
 as one cut from the plain atlas (it showed a smear of noise before)."""
 from pathlib import Path
@@ -20,25 +20,32 @@ SRC = r'''
 #define CHAR_SLOT_W 50
 #define CHAR_SRC_W 48
 #define CHAR_SRC_H 78
+#define CHAR_HALF_W 128
+#define CHAR_HALF_H 256
+#define CHAR_HALF_BYTES (128*256*4)
+#define CHAR_HALF_SLOT_W 25
+#define CHAR_DST_W 24
+#define CHAR_DST_H 39
+#define texture_free free
 static void *g_ui_char_atlas;
-static void *load_exact_file(const char *p, size_t n) { (void)p; (void)n; return NULL; }
+static void *load_char_half(const char *p) { (void)p; return NULL; }
 static void sceKernelDcacheWritebackInvalidateAll(void) {}
 #include "runtime/save_previews.h"
 int main(void)
 {
-    uint32_t *plain = malloc(CHAR_ATLAS_BYTES), *swz = malloc(CHAR_ATLAS_BYTES);
+    uint32_t *plain = malloc(CHAR_HALF_BYTES), *swz = malloc(CHAR_HALF_BYTES);
     uint32_t *a, *b;
-    for (int i = 0; i < CHAR_ATLAS_W * CHAR_ATLAS_H; ++i) plain[i] = 0x9E3779B9u * (uint32_t)(i + 1);
+    for (int i = 0; i < CHAR_HALF_W * CHAR_HALF_H; ++i) plain[i] = 0x9E3779B9u * (uint32_t)(i + 1);
     g_ui_char_atlas = plain;
     a = save_preview_texture(1);
     clear_save_previews();
-    swizzle_8888(swz, plain, CHAR_ATLAS_W, CHAR_ATLAS_H);
+    swizzle_8888(swz, plain, CHAR_HALF_W, CHAR_HALF_H);
     texture_mark_swizzled(swz);
     g_ui_char_atlas = swz;
     b = save_preview_texture(1);
-    assert(a && b && !memcmp(a, b, 64 * 128 * 4));
-    assert(a[1 * 64 + 1] == plain[1 * CHAR_ATLAS_W + CHAR_SLOT_W + 1]);
-    assert(a[CHAR_SRC_H * 64 + CHAR_SRC_W] == plain[CHAR_SRC_H * CHAR_ATLAS_W + CHAR_SLOT_W + CHAR_SRC_W]);
+    assert(a && b && !memcmp(a, b, 32 * 64 * 4));
+    assert(a[1 * 32 + 1] == plain[0 * CHAR_HALF_W + CHAR_HALF_SLOT_W]);
+    assert(a[CHAR_DST_H * 32 + CHAR_DST_W] == plain[(CHAR_DST_H - 1) * CHAR_HALF_W + CHAR_HALF_SLOT_W + CHAR_DST_W - 1]);
     puts("ok");
     return 0;
 }

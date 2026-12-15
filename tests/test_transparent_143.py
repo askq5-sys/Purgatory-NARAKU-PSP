@@ -21,7 +21,9 @@ pre="""#include <assert.h>
 #define GU_TCC_RGBA 0
 #define GU_LINEAR 0
 #define GU_NEAREST 0
-static int g_runtime_message_active=1,g_runtime_message_openness=255,g_window_opacity=255;
+static int g_runtime_message_active=1,g_runtime_message_openness=255;
+#define WINDOW_OPACITY 255
+#define MESSAGE_WINDOW_OPACITY 255
 static int g_runtime_message_transparent,g_runtime_message_surface_ready,frames,texts;
 static int g_runtime_message_background,dims;
 static void draw_solid_rect(float x,float y,float w,float h,int r,int g,int b,int a){dims++;}
@@ -29,6 +31,8 @@ static void *g_runtime_message_surface;
 static const char *g_runtime_speaker,*g_runtime_message="END 1/7 No Salvation";
 static size_t g_runtime_speaker_len,g_runtime_message_len=20;
 static int runtime_speaker_width(void){return 60;}
+static int runtime_dim_width(void){return 260;}
+static int g_screen_fx=1;static float g_screen_shake_x=0.0f;
 static float runtime_name_y(void){return 180;}
 static int runtime_message_text_y(void){return 218;}
 static void draw_message_window_reveal(float x,float y,float w,float h,int a){frames++;}

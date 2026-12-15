@@ -22,9 +22,7 @@ class MarketGameRootTests(unittest.TestCase):
         market = (ROOT / "tools/build_market.sh").read_text()
         deploy = (ROOT / "tools/build_deploy.sh").read_text()
         # The log and perf HUD are built in but start off (Options > Debug mode).
-        self.assertIn('-DNARAKU_DIAG_LOG=ON -DNARAKU_DEBUG_DEFAULT_ON=OFF -DNARAKU_HUD_HIDDEN=OFF', market)
-        self.assertIn('-DNARAKU_BOOT_DIAGNOSTICS=OFF', market)
-        self.assertIn('-DNARAKU_BOOT_DIAGNOSTICS="${NARAKU_BOOT_DIAGNOSTICS:-OFF}"', deploy)
+        self.assertIn('-DNARAKU_DIAG_LOG=ON -DNARAKU_DEBUG_DEFAULT_ON=OFF', market)
         self.assertIn('-DNARAKU_DEBUG_DEFAULT_ON="${NARAKU_DEBUG_DEFAULT_ON:-OFF}"', deploy)
         # Swizzled textures, half-size tile atlases and the palette fog are the
         # measured defaults on hardware, also passed every time.

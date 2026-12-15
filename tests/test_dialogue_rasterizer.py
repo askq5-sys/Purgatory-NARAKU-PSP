@@ -15,7 +15,7 @@ a=s.index('static int message_word_width(');b=s.index('/* Original ITB_ResizeMes
 pre+='''static int expected_lines;
 static void vm_wait_text_page(const MapState*m,void*a,int x,int y,int d,const char*sp,size_t sl,const char*t,size_t len,int next){
 int expected=0;const char*p=t,*end=t+len;while(p<end){unsigned cp=utf8_next_cp(&p,end);if(cp!=' '&&cp!='\\n'&&cp!='\\r'&&cp!='\\t')expected++;}
-drawn=last_y=0;rasterize_utf8_wrapped_to_message_surface(t,len,119,0,361,3,.55f);assert(drawn==expected);assert(last_y/14+1<=expected_lines);}
+drawn=last_y=0;rasterize_utf8_wrapped_to_message_surface(t,len,119,0,361,3,.55f,0);assert(drawn==expected);assert(last_y/14+1<=expected_lines);}
 '''
 a=s.index('static char *strip_message_font_controls(');b=s.index('static void vm_pump_stage_message(',a)
 post='int main(int argc,char**argv){FILE*f=fopen(argv[1],"rb");font_size=fread(font,1,sizeof(font),f);fclose(f);MapState m={24};'

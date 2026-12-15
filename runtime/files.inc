@@ -7,10 +7,9 @@
 
 static void fatal_error(const char *message)
 {
-    boot_diag_error(message);
     pspDebugScreenInit();
     pspDebugScreenClear();
-    pspDebugScreenPrintf("\nNARAKU PSP 1.7.8\n\nERROR:\n%s\n", message);
+    pspDebugScreenPrintf("\nPurgatory -NARAKU-\n\nERROR:\n%s\n", message);
     pspDebugScreenPrintf("\nHOME: exit\n");
     while (1) sceDisplayWaitVblankStart();
 }
@@ -146,8 +145,124 @@ static inline void *texture_swizzle_loaded(void *texture, int width, int height)
 #define texture_free free
 #endif
 
-/* Retain only the currently selected alternate leader (512 KiB).
- * Original Enri's atlas stays owned by main; no per-frame file reads. */
+/* The player's frames at the size they are drawn (24x39 from 48x78).
+ * Shrinking the full-size frames on the fly with linear filtering averaged
+ * every edge and thin strand of hair with the transparent pixels around it,
+ * so the heroine looked see-through, more so as she moved. Here each 2x2
+ * block keeps its most opaque pixel's alpha and the alpha-weighted colour,
+ * and the frames are drawn pixel for pixel (draw_character_frame_half).
+ * Frame p of row r sits at (p * CHAR_HALF_SLOT_W, r * CHAR_HALF_SLOT_H).
+ * Only this copy is kept: it ships as NAME_half.rgba8888
+ * (tools/half_char_atlases.py, the same arithmetic), and is made here from
+ * the full NAME_atlas.rgba8888 when an older install lacks it. */
+#define CHAR_HALF_W 128
+#define CHAR_HALF_H 256
+#define CHAR_HALF_BYTES (CHAR_HALF_W * CHAR_HALF_H * 4)
+#define CHAR_HALF_SLOT_W 25
+#define CHAR_HALF_SLOT_H 40
+#define CHAR_HALF_ROWS (CHAR_ATLAS_H / CHAR_SLOT_H)
+
+static void *char_half_atlas(const uint32_t *src)
+{
+    uint32_t *out;
+    int r, p, x, y;
+    if (!src) return NULL;
+    out = (uint32_t *)memalign(16, CHAR_HALF_W * CHAR_HALF_H * 4);
+    if (!out) return NULL;
+    memset(out, 0, CHAR_HALF_W * CHAR_HALF_H * 4);
+    for (r = 0; r < CHAR_HALF_ROWS; ++r)
+        for (p = 0; p < 3; ++p) {
+            int sx = p * CHAR_SLOT_W + 1, sy = r * CHAR_SLOT_H + 1;
+            for (y = 0; y < CHAR_SRC_H / 2; ++y)
+                for (x = 0; x < CHAR_SRC_W / 2; ++x) {
+                    unsigned int sum_a = 0, max_a = 0, cr = 0, cg = 0, cb = 0, i;
+                    for (i = 0; i < 4; ++i) {
+                        uint32_t c = src[(sy + 2 * y + (i >> 1)) * CHAR_ATLAS_W + sx + 2 * x + (i & 1)];
+                        unsigned int a = c >> 24;
+                        sum_a += a;
+                        if (a > max_a) max_a = a;
+                        cr += (c & 0xFF) * a;
+                        cg += ((c >> 8) & 0xFF) * a;
+                        cb += ((c >> 16) & 0xFF) * a;
+                    }
+                    if (sum_a)
+                        out[(r * CHAR_HALF_SLOT_H + y) * CHAR_HALF_W + p * CHAR_HALF_SLOT_W + x] =
+                            (max_a << 24) | ((cb / sum_a) << 16) | ((cg / sum_a) << 8) | (cr / sum_a);
+                }
+        }
+    sceKernelDcacheWritebackRange(out, CHAR_HALF_W * CHAR_HALF_H * 4);
+    return texture_swizzle_loaded(out, CHAR_HALF_W, CHAR_HALF_H);
+}
+
+/* The school scenes (Maps 012, 030, 039) walk detailed people, kept at PC
+ * size (48x78 frames at odd atlas positions) and drawn at half size. Scaled
+ * by the GE, a person moving 0.75 px a frame either stuttered on whole
+ * pixels (a step of 1, 1, 1, 0) or flickered at fractions (the half-size
+ * sampling changed with each position). This half-size copy, 2x2 blocks
+ * from (1,1) with alpha-weighted colour as the player's own, is drawn 1:1 at
+ * the exact position instead: smooth while walking, sharp when standing. */
+#define EVENT_HALF_W 256
+#define EVENT_HALF_H 256
+static int event_half_people_map(int map_id)
+{
+    return map_id == 12 || map_id == 30 || map_id == 39;
+}
+
+static void *event_half_atlas(const uint32_t *src)
+{
+    uint32_t *out;
+    int x, y;
+    if (!src) return NULL;
+    out = (uint32_t *)memalign(16, EVENT_HALF_W * EVENT_HALF_H * 4);
+    if (!out) return NULL;
+    for (y = 0; y < EVENT_HALF_H; ++y)
+        for (x = 0; x < EVENT_HALF_W; ++x) {
+            unsigned int sum_a = 0, max_a = 0, cr = 0, cg = 0, cb = 0, i;
+            for (i = 0; i < 4; ++i) {
+                int sx = 2 * x + 1 + (int)(i & 1), sy = 2 * y + 1 + (int)(i >> 1);
+                uint32_t c, a;
+                if (sx >= 512 || sy >= 512) continue;
+                c = src[sy * 512 + sx];
+                a = c >> 24;
+                sum_a += a;
+                if (a > max_a) max_a = a;
+                cr += (c & 0xFF) * a;
+                cg += ((c >> 8) & 0xFF) * a;
+                cb += ((c >> 16) & 0xFF) * a;
+            }
+            out[y * EVENT_HALF_W + x] = sum_a
+                ? (max_a << 24) | ((cb / sum_a) << 16) | ((cg / sum_a) << 8) | (cr / sum_a) : 0;
+        }
+    sceKernelDcacheWritebackRange(out, EVENT_HALF_W * EVENT_HALF_H * 4);
+    return texture_swizzle_loaded(out, EVENT_HALF_W, EVENT_HALF_H);
+}
+
+/* A character's drawn-size atlas, given the full atlas's name
+ * (".../NAME_atlas.rgba8888"): "enri_half.rgba8888", "actor%02d_half.rgba8888". */
+static void *load_char_half(const char *atlas_path)
+{
+    char path[160];
+    const char *tail = strstr(atlas_path, "_atlas.rgba8888");
+    void *half = NULL, *full;
+    if (tail) {
+        snprintf(path, sizeof(path), "%.*s_half.rgba8888", (int)(tail - atlas_path), atlas_path);
+        half = load_exact_file(path, CHAR_HALF_BYTES);
+    }
+    if (half) {
+        sceKernelDcacheWritebackRange(half, CHAR_HALF_BYTES);
+        return texture_swizzle_loaded(half, CHAR_HALF_W, CHAR_HALF_H);
+    }
+    full = load_exact_file(atlas_path, CHAR_ATLAS_BYTES);
+    half = char_half_atlas((const uint32_t *)full);
+    free(full);
+    return half;
+}
+
+static void *g_char_half;            /* Enri's, owned by main */
+static void *g_player_half;          /* the current leader's */
+
+/* The current leader's atlas; only the selected alternate one is kept
+ * (128 KiB). Enri's stays owned by main; no per-frame file reads. */
 static void *player_form_texture(void *normal)
 {
     static void *alternate;
@@ -156,15 +271,17 @@ static void *player_form_texture(void *normal)
     char path[128];
     if(actor==1) {
         if(alternate) {texture_free(alternate);alternate=NULL;loaded_actor=0;}
+        g_player_half=normal;
         return normal;
     }
     if(actor!=loaded_actor) {
-        texture_free(alternate);alternate=NULL;
+        if(alternate) texture_free(alternate);
         snprintf(path,sizeof(path),ASSET_ROOT "actor%02d_atlas.rgba8888",actor);
-        alternate=texture_swizzle_loaded(load_exact_file(path,CHAR_ATLAS_BYTES),CHAR_ATLAS_W,CHAR_ATLAS_H);
+        alternate=load_char_half(path);
         loaded_actor=actor;
     }
-    return alternate ? alternate : normal;
+    g_player_half = alternate ? alternate : normal;
+    return g_player_half;
 }
 
 static void *load_whole_file(const char *path, size_t *out_size)

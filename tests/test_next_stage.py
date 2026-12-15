@@ -63,7 +63,7 @@ a=s.index('static void vm_begin_map_scroll(');b=s.index('static void compute_cam
 pre='''#include <assert.h>
 #define TILE_PX 24
 static float g_camera_scroll_x,g_camera_scroll_y,g_map_scroll_start_x,g_map_scroll_start_y,g_map_scroll_target_x,g_map_scroll_target_y;
-static int g_map_scroll_remaining,g_map_scroll_total;
+static int g_map_scroll_remaining,g_map_scroll_total,g_map_scroll_ease;
 '''
 post='''int main(void){vm_begin_map_scroll(6,6,2);assert(g_camera_scroll_x==0 && g_map_scroll_remaining==384);tick_map_scroll();assert(g_camera_scroll_x==.375f);for(int i=1;i<384;i++)tick_map_scroll();assert(g_camera_scroll_x==144 && g_map_scroll_remaining==0);vm_begin_map_scroll(4,7,3);assert(g_camera_scroll_x==144);tick_map_scroll();assert(g_camera_scroll_x<144 && g_camera_scroll_x>143);for(int i=1;i<224;i++)tick_map_scroll();assert(g_camera_scroll_x==-24);return 0;}'''
 with tempfile.TemporaryDirectory()as tmp:
