@@ -1,6 +1,5 @@
 actor09_atlas.rgba8888
 actor10_atlas.rgba8888
-controls_ru177.p44
 font_map.bin
 font_page7.t8
 map082_events.bin

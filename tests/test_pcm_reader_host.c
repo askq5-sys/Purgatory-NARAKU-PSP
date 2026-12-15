@@ -17,7 +17,9 @@ int main(int argc, char **argv)
         if (got != want || (got && memcmp(actual, reference, got) != 0)) return 4;
         if (!got) break;
     }
+    if (!pcm_reader_finished(&reader)) return 7;
     if (!pcm_reader_rewind(&reader)) return 5;
+    if (pcm_reader_finished(&reader)) return 8;
     rewind(expected);
     got = pcm_reader_read(&reader, actual, sizeof(actual));
     want = fread(reference, 1, sizeof(reference), expected);

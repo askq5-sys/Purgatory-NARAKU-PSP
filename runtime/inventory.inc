@@ -89,18 +89,20 @@ static void ui_inventory_name(const char *text, size_t len, float x, float y, fl
 
 static uint32_t *g_menu_world_backdrop = NULL;
 
-/* Snapshot the displayed world once: box downsampling gives the inventory
- * background its blur without rendering/ticking gameplay while paused. */
+/* Snapshot the displayed world once, at full size, so the game behind the
+ * item menu stays sharp (dimmed when drawn) without rendering or ticking
+ * gameplay while paused. */
+#define BACKDROP_TEX 512
 static uint32_t *ui_inventory_backdrop(void)
 {
-    int stride = BUF_W, x, y, dx, dy;
+    int stride = BUF_W, x, y;
     uint32_t *texture, *readback;
     volatile const uint32_t *source;
     sceGuSync(0, 0);
     if (!g_last_world_buffer_valid) return NULL;
-    texture = memalign(16, 256 * 256 * sizeof(uint32_t));
+    texture = memalign(16, BACKDROP_TEX * BACKDROP_TEX * sizeof(uint32_t));
     if (!texture) return NULL;
-    memset(texture, 0, 256 * 256 * sizeof(uint32_t));
+    memset(texture, 0, BACKDROP_TEX * BACKDROP_TEX * sizeof(uint32_t));
     readback = memalign(16, BUF_W * SCREEN_H * sizeof(uint32_t));
     if (!readback) { free(texture); return NULL; }
     /* In buffered emulation the rendered color buffer can live on the host
@@ -114,15 +116,8 @@ static uint32_t *ui_inventory_backdrop(void)
     sceGuFinish();
     sceGuSync(0, 0);
     source = (volatile const uint32_t *)((uintptr_t)readback | 0x40000000u);
-    for (y = 0; y < 136; ++y) for (x = 0; x < 240; ++x) {
-        unsigned r = 0, g = 0, b = 0;
-        for (dy = 0; dy < 2; ++dy) for (dx = 0; dx < 2; ++dx) {
-            uint32_t c = source[(y * 2 + dy) * stride + x * 2 + dx];
-            r += c & 255; g += (c >> 8) & 255; b += (c >> 16) & 255;
-        }
-        texture[y * 256 + x] = 0xff000000u | (r / 4) |
-            ((g / 4) << 8) | ((b / 4) << 16);
-    }
+    for (y = 0; y < SCREEN_H; ++y) for (x = 0; x < SCREEN_W; ++x)
+        texture[y * BACKDROP_TEX + x] = 0xff000000u | source[y * stride + x];
     free(readback);
     sceKernelDcacheWritebackAll();
     return texture;
@@ -139,6 +134,7 @@ static void ui_inventory_scene(void)
     ui_inventory_snapshot(&snapshot);
     sceCtrlPeekBufferPositive(&pad, 1);
     prev = pad.Buttons;
+    unsigned int monitor_frame = 0;
     while (running) {
         const InventoryEntry *entries = snapshot.entries[category];
         int count = snapshot.count[category];
@@ -150,15 +146,18 @@ static void ui_inventory_scene(void)
         ui_frame_begin();
         if (backdrop) {
             sceGuTexFlush();
-            draw_texture_alpha(backdrop, 256, 256, 240, 136,
-                               0, 0, SCREEN_W, SCREEN_H, 192);
+            /* Screen effects: the game behind the menu dimmed to about 40 %;
+             * else the original 192. */
+            draw_texture_alpha(backdrop, BACKDROP_TEX, BACKDROP_TEX, SCREEN_W, SCREEN_H,
+                               0, 0, SCREEN_W, SCREEN_H, g_screen_fx ? 105 : 192);
         }
         /* Original Scene_MenuBase backdrop opacity and OptionEx window opacity. */
-        draw_naraku_window(4, 8, 472, 44, g_window_opacity);
+        draw_naraku_window(4, 8, 472, 44, WINDOW_OPACITY);
         draw_solid_rect(category ? 240 : 12, 15, 224, 29, 160, 0, 0, 150);
         ui_draw_label(UI_L_ITEMS, 22, 15.5f, 230, 1);
         ui_draw_label(UI_L_KEY_ITEMS, 250, 15.5f, 464, 1);
-        draw_naraku_window(4, 56, 472, 144, g_window_opacity);
+        draw_naraku_window(4, 56, 472, 144, WINDOW_OPACITY);
+        draw_heart_monitor(12, 132, 456, ++monitor_frame);   /* behind the list */
         if (!count) ui_draw_label(UI_L_EMPTY, 18, 70, 462, 1);
         for (i = 0; i < 8 && scroll + i < count; ++i) {
             const InventoryEntry *entry = &entries[scroll + i];
@@ -173,7 +172,7 @@ static void ui_inventory_scene(void)
                 ui_inventory_name(qty, strlen(qty), x + 185, y, 38);
             }
         }
-        draw_naraku_window(4, 204, 472, 64, g_window_opacity);
+        draw_naraku_window(4, 204, 472, 64, WINDOW_OPACITY);
         if (in_list && count > 0) {
             const InventoryEntry *entry = &entries[cursor];
             if (entry->desc_len > 0)

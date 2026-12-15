@@ -73,12 +73,8 @@ class VisibleTileRangeTests(unittest.TestCase):
     def test_release_has_no_scene_trace(self):
         source = main_source(ROOT)
         self.assertFalse("scene_trace" in source, "debug scene_trace logging is back in main.c")
-        # Remaining debug logging must stay behind its compile-time switch.
-        for match in re.finditer(r'fopen\([^)]*,\s*"a"\)', source):
-            before = source[:match.start()]
-            in_route_trace = before.rfind("#ifdef NARAKU_ROUTE_TRACE") > before.rfind("#endif")
-            in_boot_diag = before.rfind("#ifdef NARAKU_BOOT_DIAGNOSTICS") > before.rfind("#else")
-            self.assertTrue(in_route_trace or in_boot_diag, source[match.start():match.start() + 60])
+        # Ad-hoc appending logs are gone: logging goes through the debug log.
+        self.assertIsNone(re.search(r'fopen\([^)]*,\s*"a"\)', source))
 
 
 if __name__ == "__main__":

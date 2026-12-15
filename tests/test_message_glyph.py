@@ -110,6 +110,7 @@ HARNESS = r'''
 static uint32_t *g_runtime_message_surface;
 static struct { int page_count; void *pages[2]; } g_font;
 static uint8_t g_text_palette[32][3];
+static int g_message_ink_dark;
 static uint8_t g_rec[8];
 static uint16_t read_u16_le(const uint8_t *p){return p[0]|p[1]<<8;}
 static const uint8_t *font_find_glyph(uint32_t cp){(void)cp;return g_rec;}

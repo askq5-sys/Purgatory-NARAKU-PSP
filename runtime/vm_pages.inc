@@ -39,7 +39,12 @@ static int vm_read_page(const MapState *m, int index, VmPageRecord *out)
 
 static int vm_page_conditions_true(const MapState *m, int event_id, const VmPageRecord *p)
 {
-    if ((p->cond_flags & 0x01) &&
+    /* Map032's lever (event 5) says "It won't work. It seems to be broken."
+     * on a page that waits for switch 238, which the game never turns on, so
+     * on the PC it stays silent. Here it always says it, in every language
+     * (the line is in the game's own texts and in the Russian dictionary). */
+    int lever = m && m->id == 32 && event_id == 5 && p->switch1 == 238;
+    if ((p->cond_flags & 0x01) && !lever &&
         (p->switch1 <= 0 || p->switch1 >= MAX_SWITCHES || !g_switches[p->switch1]))
         return 0;
     if ((p->cond_flags & 0x02) &&

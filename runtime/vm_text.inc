@@ -184,6 +184,13 @@ static char *style_green_key_dialogue(const char *text, size_t len, size_t *out_
     return out;
 }
 
+/* Called every frame a message waits (and once with buttons ~0 when it
+ * starts): 1 takes the frame's input away, 2 ends the wait (at the start:
+ * skips it). Map023's secret
+ * death uses it (vm_hanging_tick, in vm_interpreter.inc). */
+static int (*g_text_wait_tick)(const MapState *m, uint32_t buttons);
+static int g_hanging_death;
+
 static void vm_wait_text_page(
     const MapState *m, void *char_atlas,
     int tile_x, int tile_y, int direction_row,
@@ -255,6 +262,12 @@ static void vm_wait_text_page(
     g_runtime_message_active =
         (vm_text_has_visible_content(speaker, speaker_len) ||
          vm_text_has_visible_content(message, message_len)) ? 1 : 0;
+    /* A line with no window on a screen tinted white (the endings): dark
+     * ink, and it goes on by itself after four seconds, as nothing shows
+     * that it waits for a button. */
+    g_message_ink_dark = g_runtime_message_transparent &&
+        g_world_tone_target_r >= 200 && g_world_tone_target_g >= 200 && g_world_tone_target_b >= 200;
+    if (g_message_ink_dark && g_runtime_message_active && !auto_advance) auto_advance = 240;
     if (g_runtime_message_active)
         {
             PERF_TIME_BEGIN(text);
@@ -275,7 +288,9 @@ static void vm_wait_text_page(
 
     sceCtrlPeekBufferPositive(&pad, 1);
     prev = pad.Buttons;
-    while (1) {
+    {
+    int done = g_text_wait_tick && g_text_wait_tick(m, ~0u) == 2;
+    while (!done) {
         /* Empty Show Text is only an invisible input gate in NARAKU.
          * Force the overlay off every frame so a stale previous text box
          * can never leak under full-screen pictures such as A2. */
@@ -284,9 +299,15 @@ static void vm_wait_text_page(
             g_runtime_message_active = 0;
         vm_render_frame(m, char_atlas, tile_x, tile_y, direction_row, 0, 0);
         sceCtrlPeekBufferPositive(&pad, 1);
-        if (auto_advance && ++auto_frames >= 30) break;
+        if (g_text_wait_tick) {
+            int r = g_text_wait_tick(m, pad.Buttons);
+            if (r == 2) break;
+            if (r == 1) { prev = pad.Buttons; continue; }
+        }
+        if (auto_advance && ++auto_frames >= (auto_advance > 1 ? auto_advance : 30)) break;
         if ((pad.Buttons & ~prev) & (ui_ok_mask() | ui_cancel_mask())) break;
         prev = pad.Buttons;
+    }
     }
 
     if (g_runtime_message_active && !continue_message) {
@@ -340,6 +361,9 @@ static void vm_wait_text(
     char *cleaned = strip_message_font_controls(message, message_len, &message_len);
     const char *p, *end;
     if (cleaned) message = cleaned;
+    g_runtime_message_centred = g_language == 4 &&
+                                (g_runtime_message_transparent || g_runtime_message_background == 1) &&
+                                message_len > 2 && message[0] == '-' && message[1] == ' ';
     p = message; end = message + message_len;
     char *page, *dst;
     int width = 0, line = 0;
@@ -347,11 +371,12 @@ static void vm_wait_text(
     int space_width;
     /* Ending captions are separate authored lines, not prose wrap hints. */
     if ((g_language != 0 && g_language != 4) || !message_len ||
-        (g_language==4 && message_len>=sizeof("КОНЕЦ ")-1 && !memcmp(message,"КОНЕЦ ",sizeof("КОНЕЦ ")-1)) ||
+        (g_language==4 && message_len>=sizeof("КОНЦОВКА ")-1 && !memcmp(message,"КОНЦОВКА ",sizeof("КОНЦОВКА ")-1)) ||
         (message_len>=4 && !memcmp(message,"END ",4))) {
         vm_wait_text_page(m,char_atlas,tile_x,tile_y,direction_row,
                           speaker,speaker_len,message,message_len,continue_message);
         free(cleaned);
+        g_runtime_message_centred = 0;
         return;
     }
     page = malloc(message_len * 2 + 4);
@@ -359,6 +384,7 @@ static void vm_wait_text(
         vm_wait_text_page(m,char_atlas,tile_x,tile_y,direction_row,
                           speaker,speaker_len,message,message_len,continue_message);
         free(cleaned);
+        g_runtime_message_centred = 0;
         return;
     }
     space_rec = font_find_glyph(' ');
@@ -366,11 +392,29 @@ static void vm_wait_text(
     dst = page;
     while (p < end) {
         const char *word, *q;
-        int word_width = 0;
-        while (p < end && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) ++p;
+        int word_width = 0, force_line = 0, force_page = 0;
+        /* Russian text is ours: a newline in it starts a line, a form feed
+         * a new window. The original languages' newlines are wrap hints. */
+        while (p < end && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t' || *p == '\f')) {
+            if (g_language == 4 && *p == '\n') force_line = 1;
+            if (g_language == 4 && *p == '\f') force_page = 1;
+            ++p;
+        }
         if (p == end) break;
+        if (force_page && dst != page) {
+            vm_wait_text_page(m,char_atlas,tile_x,tile_y,direction_row,
+                              speaker,speaker_len,page,(size_t)(dst-page),1);
+            dst = page; line = 0; width = 0;
+        } else if (force_line && width) {
+            width = 0;
+            if (++line == 3) {
+                vm_wait_text_page(m,char_atlas,tile_x,tile_y,direction_row,
+                                  speaker,speaker_len,page,(size_t)(dst-page),1);
+                dst = page; line = 0;
+            } else *dst++ = '\n';
+        }
         word = p;
-        while (p < end && *p != ' ' && *p != '\n' && *p != '\r' && *p != '\t') ++p;
+        while (p < end && *p != ' ' && *p != '\n' && *p != '\r' && *p != '\t' && *p != '\f') ++p;
         q = word;
         while (q < p) {
             const uint8_t *rec;
@@ -401,6 +445,7 @@ static void vm_wait_text(
                       speaker,speaker_len,page,(size_t)(dst-page),continue_message);
     free(page);
     free(cleaned);
+    g_runtime_message_centred = 0;
 }
 
 static void vm_pump_stage_message(const MapState *m, void *char_atlas, int x, int y, int direction)
@@ -451,6 +496,9 @@ static int vm_wait_choices(
     g_choice_count = count;
     rebuild_choice_text_surface();
     g_choice_cursor = (default_index >= 0 && default_index < count) ? default_index : 0;
+    if (g_choice_disabled >= (1u << count) - 1u) g_choice_disabled = 0;   /* never all */
+    while ((g_choice_disabled >> g_choice_cursor) & 1u)
+        g_choice_cursor = (g_choice_cursor + 1) % count;
     sceCtrlPeekBufferPositive(&pad, 1);
     prev = pad.Buttons;
     while (1) {
@@ -460,11 +508,13 @@ static int vm_wait_choices(
         pressed = pad.Buttons & ~prev;
         prev = pad.Buttons;
         if (pressed & PSP_CTRL_UP) {
-            g_choice_cursor = (g_choice_cursor + count - 1) % count;
+            do g_choice_cursor = (g_choice_cursor + count - 1) % count;
+            while ((g_choice_disabled >> g_choice_cursor) & 1u);
             play_se_async(SE_UI_CURSOR_PATH);
         }
         if (pressed & PSP_CTRL_DOWN) {
-            g_choice_cursor = (g_choice_cursor + 1) % count;
+            do g_choice_cursor = (g_choice_cursor + 1) % count;
+            while ((g_choice_disabled >> g_choice_cursor) & 1u);
             play_se_async(SE_UI_CURSOR_PATH);
         }
         if (pressed & ui_ok_mask()) {
@@ -482,6 +532,7 @@ static int vm_wait_choices(
         }
     }
     g_choice_active = 0;
+    g_choice_disabled = 0;
     return g_choice_cursor;
 }
 

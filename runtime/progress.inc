@@ -231,12 +231,62 @@ static int any_save_slots(void)
     return 0;
 }
 
+/* What the save list shows of each slot, read once and kept: opening the
+ * list used to read every visible file first (about 0.1 s on a memory
+ * stick). A slot is read again after it is written or deleted. */
+static struct {
+    signed char state;          /* 0 not read, 1 a save, -1 none */
+    int map_id, x, y, actor;
+    uint32_t playtime;
+} g_slot_meta[SAVE_SLOT_COUNT];
+
+static void slot_meta_forget(int slot)   /* 0: every slot */
+{
+    if (slot >= 1 && slot <= SAVE_SLOT_COUNT) g_slot_meta[slot - 1].state = 0;
+    else memset(g_slot_meta, 0, sizeof(g_slot_meta));
+}
+
+static int /* defined below */
+save_slot_metadata(int slot, int *map_id, int *tile_x, int *tile_y,
+                   uint32_t *playtime_seconds, int *actor);
+/* save_slot_metadata through the kept copy (g_slot_meta). */
+static int save_slot_metadata_kept(
+    int slot, int *map_id, int *tile_x, int *tile_y, uint32_t *playtime_seconds, int *actor)
+{
+    if (slot < 1 || slot > SAVE_SLOT_COUNT) return 0;
+    if (!g_slot_meta[slot - 1].state) {
+        g_slot_meta[slot - 1].actor = 1;
+        g_slot_meta[slot - 1].state = save_slot_metadata(slot, &g_slot_meta[slot - 1].map_id,
+            &g_slot_meta[slot - 1].x, &g_slot_meta[slot - 1].y, &g_slot_meta[slot - 1].playtime,
+            &g_slot_meta[slot - 1].actor) ? 1 : -1;
+    }
+    if (g_slot_meta[slot - 1].state < 0) return 0;
+    if (map_id) *map_id = g_slot_meta[slot - 1].map_id;
+    if (tile_x) *tile_x = g_slot_meta[slot - 1].x;
+    if (tile_y) *tile_y = g_slot_meta[slot - 1].y;
+    if (playtime_seconds) *playtime_seconds = g_slot_meta[slot - 1].playtime;
+    if (actor) *actor = g_slot_meta[slot - 1].actor;
+    return 1;
+}
+
+/* any_save_slots through the kept copy: each file is opened once only. */
+static int any_save_slots_kept(void)
+{
+    int i;
+    for (i = 1; i <= SAVE_SLOT_COUNT; ++i)
+        if (save_slot_metadata_kept(i, NULL, NULL, NULL, NULL, NULL)) return 1;
+    return 0;
+}
+
 static int save_to_slot(
     int slot, int map_id, int tile_x, int tile_y, int direction_row)
 {
     char path[192];
+    int ok;
     save_slot_path(slot, path, sizeof(path));
-    return write_progress_file(path, map_id, tile_x, tile_y, direction_row, 1);
+    ok = write_progress_file(path, map_id, tile_x, tile_y, direction_row, 1);
+    slot_meta_forget(slot);
+    return ok;
 }
 
 static int load_from_slot(int slot, ProgressState *out)

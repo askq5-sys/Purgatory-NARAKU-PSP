@@ -36,6 +36,7 @@ typedef struct {
     int ui_generation;
     size_t max_bytes;
     size_t fade_bytes;
+    int volume_percent;           /* of the SE volume setting, normally 100 */
 #ifdef NARAKU_PERF_HUD
     unsigned long long queued;    /* perf HUD: when the sound was asked for */
 #endif
@@ -62,6 +63,7 @@ typedef struct {
     int sprite_count;
     void *event_atlas;
     void *event_atlas_detail;
+    void *event_atlas_half;   /* school people at drawn size, event_half_atlas() */
     void *parallax_texture;
 
     const uint8_t *action_map;

@@ -72,6 +72,9 @@ static void draw_vm_pictures(int below_a1, int gallery)
              * author cards) keeps its middle where the original was. */
             if(p->origin==0 && !p->portrait && p->w==480 && p->h==312)
                 x-=36.0f*p->scale_x/100.0f;
+            /* The save-point menu art keeps to the left edge, as on the PC. */
+            if(p->number==60 && p->resource_id>=109 && p->resource_id<=115)
+                x-=36.0f;
             if(p->origin==1){x-=w*0.5f;y-=h*0.5f;}
             /* Sprite_Picture.updatePosition() rounds the final picture
              * coordinate after origin handling. */
@@ -87,7 +90,8 @@ static void draw_vm_pictures(int below_a1, int gallery)
         }
         if (gallery) draw_solid_rect(0,0,SCREEN_W,SCREEN_H,0,0,0,(int)p->opacity);
         if (!p->portrait && ((p->number == 11 && p->w == 408 && p->h == 312) ||
-                              (p->resource_id >= 99 && p->resource_id <= 103)))
+                              (p->resource_id >= 99 && p->resource_id <= 103) ||
+                              (p->resource_id == 98 || p->resource_id == 127 || p->resource_id == 128)))
             draw_solid_rect(0,0,SCREEN_W,SCREEN_H,0,0,0,(int)p->opacity);
         sceGuTexMode(GU_PSM_4444,0,0,GU_FALSE);
         sceGuTexImage(0,512,512,512,p->texture);
@@ -109,7 +113,13 @@ static void draw_vm_pictures(int below_a1, int gallery)
             draw_bound_rect(1,1,p->source_w,p->source_h,
                 x+p->picture_offset_x*zx,y+p->picture_offset_y*zy,
                 p->picture_region_w*zx,p->picture_region_h*zy);
-        } else draw_bound_rect(0,0,(float)p->w,(float)p->h,x,y,w,h);
+        } else {
+            draw_bound_rect(0,0,(float)p->w,(float)p->h,x,y,w,h);
+            /* Save-point menu art: the strip right of it takes the colour
+             * of its last column (black, or white behind Will). */
+            if (p->number==60 && p->resource_id>=109 && p->resource_id<=115 && x+w < SCREEN_W)
+                draw_bound_rect((float)p->w-1.0f,0,1.0f,(float)p->h,x+w,y,SCREEN_W-(x+w),h);
+        }
         sceGuBlendFunc(GU_ADD,GU_SRC_ALPHA,GU_ONE_MINUS_SRC_ALPHA,0,0);
         sceGuColor(0xFFFFFFFF);
         sceGuTexFunc(GU_TFX_REPLACE,GU_TCC_RGBA);
@@ -226,6 +236,61 @@ static const char *g_scroll_text;
 static size_t g_scroll_text_len;
 static float g_scroll_text_y;
 
+
+/* A slow camera pan (Map030's, under a pixel per frame) moves the integer-
+ * placed world in uneven one-pixel steps, which looks jerky on the PSP's
+ * coarse screen. While it runs, the drawn world is copied to free VRAM and
+ * put back shifted by the fraction the integer camera is ahead, with
+ * linear filtering. */
+#define PAN_COPY_BUF 0x110000u                /* 512 x 272 x 4 bytes */
+static void pan_subpixel_shift(float fx, float fy)
+{
+    void *copy = (void *)(0x04000000u + PAN_COPY_BUF);
+    if (fx < 0.01f && fy < 0.01f) return;
+    sceGuDisable(GU_BLEND);
+    sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGB);
+    sceGuTexWrap(GU_CLAMP, GU_CLAMP);
+    sceGuTexFilter(GU_NEAREST, GU_NEAREST);
+    sceGuDrawBufferList(GU_PSM_8888, (void *)PAN_COPY_BUF, 512);
+    bind_texture_8888((void *)(0x04000000u | (uintptr_t)g_draw_buffer), BUF_W, 512);
+    draw_bound_rect(0, 0, SCREEN_W, SCREEN_H, 0, 0, SCREEN_W, SCREEN_H);
+    sceGuDrawBufferList(GU_PSM_8888, g_draw_buffer, BUF_W);
+    sceGuTexFlush();
+    bind_texture_8888(copy, 512, 512);
+    sceGuTexFilter(GU_LINEAR, GU_LINEAR);
+    draw_bound_rect(0, 0, SCREEN_W, SCREEN_H, fx, fy, SCREEN_W, SCREEN_H);
+    sceGuEnable(GU_BLEND);
+    sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
+    set_pixel_art_texture_state();
+}
+
+/* Map018's two ladders up out of the shaft (cells 6,8 and 6,16) end in
+ * plain light floor; Map038's ladder of the same kind has a shade over its
+ * foot (tile 14, a triangle, on the ladder's lower cell and tile 5 on the
+ * floor below it: black at 60%, above the characters). The same shade is
+ * drawn here, so Enri climbs out of the dark as she does there. */
+static void draw_ladder_shades(const MapState *m, float camera_x, float camera_y,
+                               float origin_x, float origin_y)
+{
+    static const int foot_rows[2] = { 9, 17 };
+    const uint32_t shade = 0x99000000u;
+    int i;
+    if (m->id != 18) return;
+    sceGuDisable(GU_TEXTURE_2D);
+    for (i = 0; i < 2; ++i) {
+        float x = floorf(origin_x + 6.0f * TILE_PX - camera_x);
+        float y = floorf(origin_y + (float)foot_rows[i] * TILE_PX - camera_y);
+        ColorVertex *v = (ColorVertex *)sceGuGetMemory(3 * sizeof(ColorVertex));
+        v[0].color = shade; v[0].x = x;           v[0].y = y;           v[0].z = 0.0f;
+        v[1].color = shade; v[1].x = x;           v[1].y = y + TILE_PX; v[1].z = 0.0f;
+        v[2].color = shade; v[2].x = x + TILE_PX; v[2].y = y + TILE_PX; v[2].z = 0.0f;
+        sceGuDrawArray(GU_TRIANGLES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 3, NULL, v);
+        draw_solid_rect(x, y + TILE_PX, TILE_PX, TILE_PX, 0, 0, 0, 0x99);
+        sceGuDisable(GU_TEXTURE_2D);
+    }
+    sceGuEnable(GU_TEXTURE_2D);
+}
+
 static void render_world(
     const MapState *m, void *char_atlas,
     int player_visible,
@@ -279,6 +344,18 @@ static void render_world(
     g_actor_camera_y = actor_camera_y;
     camera_x = render_ceil_pixel(camera_x);
     camera_y = render_ceil_pixel(camera_y);
+    /* Map030's slow pan shifts the whole drawn picture by the fraction the
+     * integer camera is ahead (pan_subpixel_shift), so the people are drawn
+     * on the integer camera too: placed on the continuous one they were
+     * shifted twice and jerked as they walked. */
+    const int pan_shift = m->id == 30 && g_map_scroll_remaining > 0;
+    const float pan_fx = camera_x - actor_camera_x, pan_fy = camera_y - actor_camera_y;
+    if (pan_shift) {
+        actor_camera_x = camera_x;
+        actor_camera_y = camera_y;
+        g_actor_camera_x = actor_camera_x;
+        g_actor_camera_y = actor_camera_y;
+    }
     origin_x = render_round_pixel(origin_x);
     origin_y = render_round_pixel(origin_y);
     /* Spriteset_Base.updatePosition(): Math.round(screen.shake()). */
@@ -302,6 +379,7 @@ static void render_world(
     tick_laser_room(m);
     tick_s003_autonomous(m,player_world_x,player_world_y);
     tick_factory_autonomous(m);
+    tick_ambush_walk_in(m);
     tick_event_routes(m);
     tick_factory_parallel(m);
     tick_stage_parallel(m);
@@ -344,9 +422,8 @@ static void render_world(
                               -1, player_world_y);
 
     if (player_visible) {
-        bind_texture_8888(player_form_texture(char_atlas), CHAR_ATLAS_W, CHAR_ATLAS_H);
+        bind_texture_8888(player_form_texture(char_atlas), CHAR_HALF_W, CHAR_HALF_H);
         set_pixel_art_texture_state();
-        sceGuTexFilter(GU_LINEAR, GU_LINEAR);
         int secret_ladder_top=secret_ladder_clip_top(m->id,player_world_x,player_world_y,
                                                    TILE_PX,origin_y,actor_camera_y,SCREEN_H);
         if(secret_ladder_top>=0)sceGuScissor(0,secret_ladder_top,SCREEN_W,SCREEN_H);
@@ -355,10 +432,8 @@ static void render_world(
             sceGuTexFunc(GU_TFX_MODULATE,GU_TCC_RGBA);
             sceGuColor(((unsigned int)player_opacity<<24)|0xFFFFFFu);
         }
-        draw_character_frame(
-            player_pattern, player_direction,
-            player_screen_x, player_screen_y
-        );
+        draw_character_frame_half(player_pattern, player_direction,
+                                  player_screen_x, player_screen_y);
         if(secret_ladder_top>=0)sceGuScissor(0,0,SCREEN_W,SCREEN_H);
         if(player_opacity<255)sceGuColor(0xFFFFFFFF);
         set_pixel_art_texture_state();
@@ -373,6 +448,7 @@ static void render_world(
 
     DIAG_GE_MARK(GE_ACTORS);
     draw_map_pass(m, 1, camera_x, camera_y, origin_x, origin_y);
+    draw_ladder_shades(m, camera_x, camera_y, origin_x, origin_y);
 
     draw_event_sprites(
         m, 2, 0, player_world_y,
@@ -442,6 +518,9 @@ static void render_world(
         sceGuBlendFunc(GU_ADD,GU_SRC_ALPHA,GU_ONE_MINUS_SRC_ALPHA,0,0);
     }
 
+    if (pan_shift)
+        pan_subpixel_shift(pan_fx, pan_fy);
+    screen_fx_tick();
     DIAG_GE_MARK(GE_EFFECTS);
     draw_vm_pictures(1, m->id==114);
     DIAG_GE_MARK(GE_PICS_LOW);
@@ -517,8 +596,8 @@ static void render_world(
         );
     }
 
+    draw_map_interference(black_alpha);
     DIAG_GE_MARK(GE_OVERLAYS);
-    overdrive_apply();
     perf_hud_draw();
     DIAG_GE_MARK(GE_HUD);
     DIAG_GE_END(m->id);

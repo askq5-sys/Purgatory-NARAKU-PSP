@@ -30,6 +30,7 @@ def block(text, start, end_marker):
 current = '\n'.join([
     'static int32_t g_font_clut_rgb = -1;',
     'static int g_ui_text_alpha = 255;',
+    'static float choice_text_scale(void) { return 0.55f; }',
     fn(font, 'font_find_glyph'), fn(font, 'utf8_next_cp'),
     block(font, 'static const uint8_t g_text_palette', '};\n'),
     fn(font, 'bind_font_page_color'),
@@ -42,6 +43,7 @@ current = '\n'.join([
 ])
 
 PRELUDE = r'''
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,6 +53,7 @@ PRELUDE = r'''
 #define FONT_MAX_PAGES 8
 #define FONT_CELL_W 24
 #define FONT_CELL_H 28
+#define SCREEN_H 272
 #define FONT_COLS 21
 #define FONT_MAP_HEADER_BYTES 12
 #define FONT_GLYPH_BYTES 8
@@ -104,6 +107,7 @@ static void sceGuDrawArray(int prim, int vtype, int count, const void *idx, cons
 }
 static int g_language;
 static const char *g_choice_labels[6];
+static unsigned int g_choice_disabled;
 static size_t g_choice_lengths[6];
 '''
 
@@ -172,7 +176,7 @@ int main(int argc, char **argv)
 
 reference = (ROOT / 'tests' / 'font_runs_reference.inc').read_text()
 draw_rect = ('#define SPRITE_SLICE_TEXELS 32\n#define SPRITE_SLICE_MIN 64.0f\n' +
-             fn(graphics, 'sprite_strip_count') + fn(graphics, 'sprite_strip') +
+             fn(graphics, 'sprite_strip_count') + fn(graphics, 'sprite_strip_edge') + fn(graphics, 'sprite_strip') +
              fn(graphics, 'draw_bound_rect_color'))
 with tempfile.TemporaryDirectory() as d:
     c = Path(d) / 'font_runs.c'

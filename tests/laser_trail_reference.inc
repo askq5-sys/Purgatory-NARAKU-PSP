@@ -13,6 +13,15 @@ static void reference_chase_record(int x,int y)
     if(n && abs(x-reference_chase_trail.x[n-1])+abs(y-reference_chase_trail.y[n-1])!=1) {
         reference_chase_reset();n=0;
     }
+    /* A loop she walked since a cell still ahead of the killer is cut. */
+    {
+        int j;
+        for(j=reference_chase_trail.next<0?0:reference_chase_trail.next;j<n;++j)
+            if(reference_chase_trail.x[j]==x && reference_chase_trail.y[j]==y) {
+                reference_chase_trail.count=j+1;
+                return;
+            }
+    }
     if(n==256) {
         memmove(reference_chase_trail.x,reference_chase_trail.x+1,255*sizeof(short));
         memmove(reference_chase_trail.y,reference_chase_trail.y+1,255*sizeof(short));

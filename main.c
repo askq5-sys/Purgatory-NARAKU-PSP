@@ -6,6 +6,7 @@
 #include <pspdebug.h>
 #include <pspaudio.h>
 #include <psppower.h>
+#include <psprtc.h>
 
 #include <errno.h>
 #include <limits.h>
@@ -228,7 +229,6 @@ PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER);
 #define SE_HATCH_SLIDE_PATH ASSET_ROOT "se_hatch_slide.pcm"
 
 #define AUDIO_FRAMES 4096
-#define AUDIO_BYTES (AUDIO_FRAMES * 2 * (int)sizeof(int16_t))
 /* RPG Maker's blood-floor step effect has a long reverb tail (about 1.5 s).
  * Replaying the whole clip on every tile stacks many voices and repeated
  * DEFLATE work on low-end phones. Keep the footfall and a short faded tail. */
@@ -244,7 +244,11 @@ static int g_language = 0;
 static int g_always_dash = 0;
 static int g_bgm_volume = 75;
 static int g_se_volume = 75;
-static int g_window_opacity = 195;
+/* Message and menu windows: the opacity the tester settled on (64, the
+ * lowest the option had; the original's was 195). No longer an option. */
+#define WINDOW_OPACITY 64
+/* Conversation windows (message, name plate, choices): solid. */
+#define MESSAGE_WINDOW_OPACITY 255
 static int g_config_valid = 0;
 /* 0.7.4 one-time compatibility migration.  Several 0.6/0.7 test builds
  * could award Map005's Red Key while its sprite was invisible.  Persist
@@ -282,6 +286,9 @@ static int g_script_fade_alpha;
 static int g_choice_count = 0;
 static int g_choice_cursor = 0;
 static const char *g_choice_labels[6];
+/* Choices that cannot be taken (bit per choice): greyed, passed over by the
+ * cursor, X on one only buzzes. */
+static unsigned int g_choice_disabled;
 static size_t g_choice_lengths[6];
 #define MAX_ACTIVE_PICTURES 5
 typedef struct {
@@ -299,59 +306,12 @@ typedef struct {
 } PictureSlot;
 static PictureSlot g_pictures[MAX_ACTIVE_PICTURES];
 static volatile int g_audio_stop = 0;
-#ifdef NARAKU_BOOT_DIAGNOSTICS
-static char g_boot_diag_path[512] = ROOT "BOOTLOG.TXT";
-static int g_boot_diag_row;
-
-static void boot_diag_init(const char *argv0)
-{
-    const char *slash = argv0 ? strrchr(argv0, '/') : NULL;
-    if (slash && (size_t)(slash - argv0) < sizeof(g_boot_diag_path) - 16) {
-        size_t n = (size_t)(slash - argv0) + 1;
-        memcpy(g_boot_diag_path, argv0, n);
-        strcpy(g_boot_diag_path + n, "BOOTLOG.TXT");
-    }
-    pspDebugScreenInit();
-    pspDebugScreenClear();
-    pspDebugScreenSetXY(0, 0);
-    pspDebugScreenPrintf("NARAKU PSP 1.7.8 - PSP-1000 BOOT TEST\n");
-    pspDebugScreenPrintf("Keep this screen or send a photo.\n\n");
-    g_boot_diag_row = 3;
-}
-
-static void boot_diag(const char *stage)
-{
-    FILE *f = fopen(g_boot_diag_path, "a");
-    int logged = f != NULL;
-    int free_bytes = sceKernelTotalFreeMemSize();
-    if (f) {
-        fprintf(f, "%s free=%d\n", stage, free_bytes);
-        fclose(f);
-    }
-    if (g_boot_diag_row < 33) {
-        pspDebugScreenSetXY(0, g_boot_diag_row++);
-        pspDebugScreenPrintf("%-25s %5d KB  log:%s\n", stage,
-                             free_bytes / 1024, logged ? "OK" : "FAIL");
-    }
-}
-
-static void boot_diag_error(const char *message)
-{
-    FILE *f = fopen(g_boot_diag_path, "a");
-    if (f) {
-        fprintf(f, "FATAL: %s\n", message ? message : "unknown");
-        fclose(f);
-    }
-}
-#else
-static void boot_diag_init(const char *argv0) { (void)argv0; }
+/* Startup checkpoints go to the debug log. */
 static void boot_diag(const char *stage)
 {
     DIAG_LOG("startup %s, free memory %d KB", stage, sceKernelTotalFreeMemSize() / 1024);
     (void)stage;
 }
-static void boot_diag_error(const char *message) { (void)message; }
-#endif
 
 static uint8_t g_switches[MAX_SWITCHES];
 static int g_save_enabled = 1;
@@ -480,7 +440,8 @@ static int g_screen_flash_remaining = 0;
 #include "runtime/helpers.inc"
 #include "runtime/files.inc"
 #include "runtime/graphics.inc"
-#include "runtime/overdrive.inc"
+#include "runtime/leds.inc"
+#include "runtime/screen_fx.inc"
 #include "runtime/font_text.inc"
 #include "runtime/input.inc"
 #include "runtime/diag_shot.inc"
@@ -508,7 +469,6 @@ int main(int argc, char *argv[])
     ProgressState progress;
     MapState map;
     void *char_atlas;
-    uint32_t boot_buttons;
 
     int tile_x = 0;
     int tile_y = 0;
@@ -533,7 +493,6 @@ int main(int argc, char *argv[])
 #ifdef NARAKU_DIAG_LOG
     diag_start();
 #endif
-    boot_diag_init(argv && argc > 0 ? argv[0] : NULL);
     boot_diag("01 main entered");
     {
         unsigned int packed = pack_init(ASSET_ROOT);
@@ -541,6 +500,7 @@ int main(int argc, char *argv[])
         (void)packed;
     }
     (void)argv;
+    leds_init();
 
     /* Homebrew starts at 222 MHz; the full 333 MHz leaves headroom for zlib
      * streaming and drawing on real hardware. Emulators ignore the setting. */
@@ -555,15 +515,13 @@ int main(int argc, char *argv[])
     sceCtrlSetSamplingCycle(0);
     sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
 
-    boot_buttons = read_boot_hotkeys();
-    boot_diag("04 controls sampled");
-
-    /* SELECT at boot remains only as an emergency language fallback.  The
-     * normal language control now lives in NARAKU's Options scene.  The old
-     * TRIANGLE "delete progress" shortcut is intentionally gone: the PC game
-     * has no equivalent and 0.6.0 uses explicit save slots. */
+    /* The language is chosen in Options (the old SELECT-at-boot list is
+     * gone, and the game no longer waits for buttons while starting). */
     lang = load_saved_language();
-    diag_set_enabled(debug_mode_on(), 1);
+    diag_set_enabled(g_debug_log_on, 1);
+#ifdef NARAKU_DIAG_LOG
+    g_debug_shots = g_debug_shots_on;
+#endif
     boot_diag("05 config loaded");
     if (lang < 0) {
         /* Fresh installs start in English.  Language selection is an Option,
@@ -572,12 +530,10 @@ int main(int argc, char *argv[])
         save_config();
         lang = 0;
     }
-    if (boot_buttons & PSP_CTRL_SELECT)
-        lang = choose_language(lang);
     g_language = lang;
 
     boot_diag("06 loading Enri atlas");
-    char_atlas = texture_swizzle_loaded(load_exact_file(CHAR_ATLAS_PATH, CHAR_ATLAS_BYTES), CHAR_ATLAS_W, CHAR_ATLAS_H);
+    char_atlas = g_char_half = load_char_half(CHAR_ATLAS_PATH);
     if (!char_atlas) fatal_error("Could not load enri_atlas.rgba8888");
     boot_diag("06a Enri atlas loaded");
     g_ui_char_atlas = char_atlas;
@@ -860,6 +816,12 @@ TITLE_ENTRY:
 
                 lang = g_language;
                 if (g_request_title) goto TITLE_ENTRY;
+
+                /* Not in the original: the piano in Will's house (Map135)
+                 * answers the action button with one note. */
+                if (!vm_result && map.id == 135 && direction_row == 3 &&
+                    tile_y == 5 && tile_x >= 4 && tile_x <= 6)
+                    play_se_async(ASSET_ROOT "se_piano_note.pcm");
 
                 if (vm_result) {
                     target_x = tile_x;

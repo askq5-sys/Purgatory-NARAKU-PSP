@@ -15,7 +15,7 @@
 #include <stdint.h>
 
 enum { MOVE_BOTH, MOVE_DPAD, MOVE_STICK, MOVE_MODES };
-static int g_move_mode = MOVE_BOTH;
+static int g_move_mode = MOVE_DPAD;
 
 #define PAD_DIRS (PSP_CTRL_UP | PSP_CTRL_RIGHT | PSP_CTRL_DOWN | PSP_CTRL_LEFT)
 #define PAD_STICK_UP    0x10000000u
@@ -28,16 +28,61 @@ static int g_move_mode = MOVE_BOTH;
 #define PAD_DPAD_LEFT   0x00000004u
 #define PAD_STICK_DEAD  56          /* of 128 from the centre */
 
+/* Options > Controls > Analog stick. The defaults are the stick as it always
+ * read: each axis on its own past PAD_STICK_DEAD (a cross), diagonals
+ * allowed, no running by tilt, the centre where the PSP reports it. */
+enum { STICK_CROSS, STICK_CIRCLE };
+static int g_stick_dead = PAD_STICK_DEAD;   /* 8..120 */
+static int g_stick_shape = STICK_CROSS;
+static int g_stick_diag = 1;                /* both axes at once */
+static int g_stick_run = 0;                 /* 0 off, else 64..124: Dash past it */
+static int g_stick_cx, g_stick_cy;          /* the stick's resting point, -40..40 */
+/* The Dash button's bits, for running by tilt (input.inc sets it). */
+static uint32_t (*g_pad_dash_bits)(void);
+
+static void stick_defaults(void)
+{
+    g_stick_dead = PAD_STICK_DEAD; g_stick_shape = STICK_CROSS; g_stick_diag = 1;
+    g_stick_run = 0; g_stick_cx = g_stick_cy = 0;
+}
+
+/* The stick's tilt from its resting point, -128..127 each way. */
+static void pad_stick_tilt(const SceCtrlData *pad, int *dx, int *dy)
+{
+    *dx = (int)pad->Lx - 128 - g_stick_cx;
+    *dy = (int)pad->Ly - 128 - g_stick_cy;
+}
+
 /* The stick as d-pad bits. */
 static uint32_t pad_stick_dirs(const SceCtrlData *pad)
 {
-    int dx = (int)pad->Lx - 128, dy = (int)pad->Ly - 128;
-    uint32_t dirs = 0;
-    if (dx <= -PAD_STICK_DEAD) dirs |= PSP_CTRL_LEFT;
-    if (dx >= PAD_STICK_DEAD) dirs |= PSP_CTRL_RIGHT;
-    if (dy <= -PAD_STICK_DEAD) dirs |= PSP_CTRL_UP;
-    if (dy >= PAD_STICK_DEAD) dirs |= PSP_CTRL_DOWN;
-    return dirs;
+    int dx, dy, ax, ay;
+    uint32_t h = 0, v = 0;
+    pad_stick_tilt(pad, &dx, &dy);
+    ax = dx < 0 ? -dx : dx; ay = dy < 0 ? -dy : dy;
+    if (g_stick_shape == STICK_CIRCLE) {
+        if (dx * dx + dy * dy < g_stick_dead * g_stick_dead) return 0;
+        /* Eight sectors of 45 degrees: an axis counts within 67.5 degrees
+         * of it (tan 22.5 = 0.4142 = 53/128). */
+        if (ax * 128 >= ay * 53) h = dx < 0 ? PSP_CTRL_LEFT : PSP_CTRL_RIGHT;
+        if (ay * 128 >= ax * 53) v = dy < 0 ? PSP_CTRL_UP : PSP_CTRL_DOWN;
+    } else {
+        if (ax >= g_stick_dead) h = dx < 0 ? PSP_CTRL_LEFT : PSP_CTRL_RIGHT;
+        if (ay >= g_stick_dead) v = dy < 0 ? PSP_CTRL_UP : PSP_CTRL_DOWN;
+    }
+    if (h && v && !g_stick_diag) {
+        if (ax >= ay) v = 0; else h = 0;
+    }
+    return h | v;
+}
+
+/* Tilted past the running ring. */
+static int pad_stick_running(const SceCtrlData *pad)
+{
+    int dx, dy;
+    if (!g_stick_run) return 0;
+    pad_stick_tilt(pad, &dx, &dy);
+    return dx * dx + dy * dy >= g_stick_run * g_stick_run;
 }
 
 /* d-pad bits moved to the extra bits of the stick or of the d-pad. */
@@ -63,8 +108,12 @@ static uint32_t pad_buttons_for(uint32_t raw, uint32_t stick, int mode)
 static int pad_peek(SceCtrlData *pad, int count)
 {
     int got = sceCtrlPeekBufferPositive(pad, count);
-    if (got > 0)
-        pad->Buttons = pad_buttons_for(pad->Buttons, pad_stick_dirs(pad), g_move_mode);
+    if (got > 0) {
+        uint32_t stick = pad_stick_dirs(pad);
+        pad->Buttons = pad_buttons_for(pad->Buttons, stick, g_move_mode);
+        if (stick && g_move_mode != MOVE_DPAD && g_pad_dash_bits && pad_stick_running(pad))
+            pad->Buttons |= g_pad_dash_bits();
+    }
     return got;
 }
 #define sceCtrlPeekBufferPositive pad_peek

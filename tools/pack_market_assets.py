@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from runtime_assets import asset_pattern, is_runtime_asset
 
 # .nau audio is already compressed and is only looked up without .z.
-COMPRESS_SUFFIXES = {".rgba8888", ".pcm"}
+# Pictures (.p44) are mostly the empty part of a 512x512 texture.
+COMPRESS_SUFFIXES = {".rgba8888", ".pcm", ".p44"}
 
 
 def pack_assets(source: Path, destination: Path, keep_unused: bool = False) -> tuple[int, int, int]:

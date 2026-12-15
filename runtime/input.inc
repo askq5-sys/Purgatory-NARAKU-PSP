@@ -1,27 +1,9 @@
-/* Controller input and language selection.
+/* Controller input and settings.
  * Part of main.c: included there in order, not a standalone unit. */
 
 /* ------------------------------------------------------------------------- */
-/* Input / language                                                          */
+/* Input / settings                                                          */
 /* ------------------------------------------------------------------------- */
-
-/* PPSSPP can report no buttons during the very first frame after launch.
- * Sample a short startup window so SELECT/TRIANGLE are reliable. */
-static uint32_t read_boot_hotkeys(void)
-{
-    SceCtrlData pad;
-    uint32_t seen = 0;
-    int i;
-
-    /* A quarter of a second: a button held while the game starts is seen
-     * on the first sample, and the screen is black until the title. */
-    for (i = 0; i < 15; ++i) {
-        sceCtrlPeekBufferPositive(&pad, 1);
-        seen |= pad.Buttons;
-        sceDisplayWaitVblankStart();
-    }
-    return seen;
-}
 
 /* Button settings (Options > Controls). Each action has one button, an
  * index into g_button_bits; the defaults are the original layout. The four
@@ -149,17 +131,25 @@ static void buttons_from_config(const unsigned char *b)
         if (action_active(a) && button_holder(g_button_map[a], a) >= 0) { buttons_default(); return; }
 }
 
-/* Options > Debug mode: 0 the build's default (on in test builds), 1 off,
- * 2 on. */
-static int g_debug_setting;
-#ifdef NARAKU_DEBUG_DEFAULT_ON
-#define DEBUG_MODE_DEFAULT 1
-#else
-#define DEBUG_MODE_DEFAULT 0
-#endif
-static int debug_mode_on(void)
+/* Options > Debug: writing naraku_log.txt, the readout at the top of the
+ * screen (each of its fields on or off: g_hud_fields, bit per HUD_*) and
+ * L + R screenshots. All off for players; test builds start with all on. */
+enum {
+    HUD_MAP, HUD_FPS, HUD_WORK, HUD_HEAP, HUD_MUSIC, HUD_GAPS, HUD_PIC,
+    HUD_TEXT, HUD_SE, HUD_MHZ, HUD_CPU, HUD_GE, HUD_IO, HUD_AUDIO, HUD_FIELDS
+};
+#define HUD_ALL ((1u << HUD_FIELDS) - 1u)
+static int g_debug_log_on, g_debug_shots_on;
+static unsigned int g_hud_fields;
+static void debug_defaults(void)
 {
-    return g_debug_setting ? g_debug_setting == 2 : DEBUG_MODE_DEFAULT;
+#ifdef NARAKU_DEBUG_DEFAULT_ON
+    g_debug_log_on = g_debug_shots_on = 1;
+    g_hud_fields = HUD_ALL;
+#else
+    g_debug_log_on = g_debug_shots_on = 0;
+    g_hud_fields = 0;
+#endif
 }
 
 static void config_defaults(void)
@@ -168,23 +158,26 @@ static void config_defaults(void)
     g_always_dash = 0;
     g_bgm_volume = 75;
     g_se_volume = 75;
-    g_window_opacity = 195;
     g_map5_key_migration_done = 1;
     g_config_valid = 0;
-    g_move_mode = MOVE_BOTH;
-    g_overdrive_level = 0;
-    g_debug_setting = 0;
+    g_move_mode = MOVE_DPAD;
+    stick_defaults();
+    debug_defaults();
+    g_screen_fx = 1;
+    g_led_heartbeat = 1;
     buttons_default();
 }
 
 static void save_config(void);
+static uint32_t ui_dash_mask(void);
 
 static int load_config(void)
 {
     FILE *f;
-    unsigned char b[16];
+    unsigned char b[28];
     size_t n;
     config_defaults();
+    g_pad_dash_bits = ui_dash_mask;     /* running by tilt presses Dash */
     f = fopen(CONFIG_PATH, "rb");
     if (!f) return 0;
     n = fread(b, 1, sizeof(b), f);
@@ -195,11 +188,23 @@ static int load_config(void)
         g_always_dash = b[5] ? 1 : 0;
         g_bgm_volume = b[6] <= 100 ? (int)b[6] : 75;
         g_se_volume = b[7] <= 100 ? (int)b[7] : 75;
-        g_window_opacity = b[8] >= 64 ? (int)b[8] : 195;
         g_map5_key_migration_done = b[9] ? 1 : 0;
         if (n >= 14) g_move_mode = b[13] < MOVE_MODES ? (int)b[13] : MOVE_BOTH;
-        if (n >= 15) g_overdrive_level = b[14] <= 3 ? (int)b[14] : 0;
-        if (n >= 16) g_debug_setting = b[15] <= 2 ? (int)b[15] : 0;
+        if (n >= 27 && (b[24] & 1)) {                  /* Options > Debug */
+            g_debug_log_on = !!(b[24] & 2);
+            g_debug_shots_on = !!(b[24] & 4);
+            g_hud_fields = ((unsigned int)b[25] | (unsigned int)b[26] << 8) & HUD_ALL;
+        }
+        if (n >= 15) g_screen_fx = b[14] != 1;   /* 0 (unset) or 2: on */
+        if (n >= 17) g_led_heartbeat = b[16] != 1;   /* likewise */
+        if (n >= 24 && b[18]) {                       /* the analog stick */
+            g_stick_dead = b[18] >= 8 && b[18] <= 120 ? (int)b[18] : PAD_STICK_DEAD;
+            g_stick_shape = b[19] == 2 ? STICK_CIRCLE : STICK_CROSS;
+            g_stick_diag = b[20] != 1;
+            g_stick_run = b[21] >= 64 && b[21] <= 124 ? (int)b[21] : 0;
+            g_stick_cx = b[22] >= 88 && b[22] <= 168 ? (int)b[22] - 128 : 0;
+            g_stick_cy = b[23] >= 88 && b[23] <= 168 ? (int)b[23] - 128 : 0;
+        }
         if (n >= 10 + ACTION_COUNT) buttons_from_config(b + 10);
         g_config_valid = 1;
         return 1;
@@ -209,7 +214,6 @@ static int load_config(void)
         g_always_dash = b[5] ? 1 : 0;
         g_bgm_volume = b[6] <= 100 ? (int)b[6] : 75;
         g_se_volume = b[7] <= 100 ? (int)b[7] : 75;
-        g_window_opacity = b[8] >= 64 ? (int)b[8] : 195;
         /* Old test saves may have picked the invisible Red Key.  Keep the
          * migration pending across restarts until Map005 is actually loaded. */
         g_map5_key_migration_done = 0;
@@ -226,7 +230,6 @@ static int load_config(void)
         g_always_dash = b[5] ? 1 : 0;
         g_bgm_volume = b[6] <= 100 ? (int)b[6] : 75;
         g_se_volume = b[7] <= 100 ? (int)b[7] : 75;
-        g_window_opacity = b[8] >= 64 ? (int)b[8] : 195;
         g_map5_key_migration_done = 0;
         g_config_valid = 1;
         save_config();
@@ -245,21 +248,30 @@ static int load_config(void)
 static void save_config(void)
 {
     FILE *f;
-    unsigned char b[16];
+    unsigned char b[28];
     memset(b, 0, sizeof(b));
     memcpy(b, "NPS9", 4);
     b[4] = (unsigned char)g_language;
     b[5] = (unsigned char)(g_always_dash ? 1 : 0);
     b[6] = (unsigned char)g_bgm_volume;
     b[7] = (unsigned char)g_se_volume;
-    b[8] = (unsigned char)g_window_opacity;
+    b[8] = WINDOW_OPACITY;   /* was the window opacity option */
     b[9] = (unsigned char)(g_map5_key_migration_done ? 1 : 0);
     {
         int a;
         for (a = 0; a < ACTION_COUNT; ++a) b[10 + a] = (unsigned char)(g_button_map[a] + 1);
         b[13] = (unsigned char)g_move_mode;
-        b[14] = (unsigned char)g_overdrive_level;
-        b[15] = (unsigned char)g_debug_setting;
+        b[14] = (unsigned char)(g_screen_fx ? 2 : 1);   /* screen effects */
+        b[24] = (unsigned char)(1 | (g_debug_log_on ? 2 : 0) | (g_debug_shots_on ? 4 : 0));
+        b[25] = (unsigned char)(g_hud_fields & 0xFF);
+        b[26] = (unsigned char)(g_hud_fields >> 8);
+        b[16] = (unsigned char)(g_led_heartbeat ? 2 : 1);   /* heartbeat light */
+        b[18] = (unsigned char)g_stick_dead;                /* the analog stick */
+        b[19] = (unsigned char)(g_stick_shape == STICK_CIRCLE ? 2 : 1);
+        b[20] = (unsigned char)(g_stick_diag ? 2 : 1);
+        b[21] = (unsigned char)g_stick_run;
+        b[22] = (unsigned char)(g_stick_cx + 128);
+        b[23] = (unsigned char)(g_stick_cy + 128);
     }
     f = fopen(CONFIG_PATH, "wb");
     if (!f) return;
@@ -272,14 +284,6 @@ static int load_saved_language(void)
 {
     load_config();
     return g_config_valid ? g_language : -1;
-}
-
-static void save_language(int lang)
-{
-    if (lang < 0) lang = 0;
-    if (lang > 4) lang = 4;
-    g_language = lang;
-    save_config();
 }
 
 static uint32_t ui_ok_mask(void)
@@ -302,52 +306,3 @@ static uint32_t ui_page_mask(uint32_t pages)
 {
     return pages & ~(ui_ok_mask() | ui_cancel_mask());
 }
-
-static int choose_language(int selected)
-{
-    SceCtrlData pad;
-    uint32_t prev = 0;
-    const char *names[5] = {
-        "English",
-        "Japanese",
-        "Simplified Chinese",
-        "Traditional Chinese",
-        "Russian"
-    };
-
-    if (selected < 0 || selected > 4) selected = 0;
-    pspDebugScreenInit();
-    sceCtrlSetSamplingCycle(0);
-    sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
-
-    while (1) {
-        int i;
-        pspDebugScreenClear();
-        pspDebugScreenSetXY(0, 1);
-        pspDebugScreenPrintf("NARAKU PSP 1.7.8\n\n");
-        pspDebugScreenPrintf("Choose language:\n\n");
-
-        for (i = 0; i < 5; ++i)
-            pspDebugScreenPrintf("%c %s\n", i == selected ? '>' : ' ', names[i]);
-
-        pspDebugScreenPrintf("\nD-PAD: select   X: confirm\n");
-
-        sceCtrlPeekBufferPositive(&pad, 1);
-        {
-            uint32_t pressed = pad.Buttons & ~prev;
-            if (pressed & PSP_CTRL_UP) selected = (selected + 4) % 5;
-            if (pressed & PSP_CTRL_DOWN) selected = (selected + 1) % 5;
-            if (pressed & PSP_CTRL_CROSS) {
-                save_language(selected);
-                do {
-                    sceCtrlPeekBufferPositive(&pad, 1);
-                    sceDisplayWaitVblankStart();
-                } while (pad.Buttons & PSP_CTRL_CROSS);
-                return selected;
-            }
-        }
-        prev = pad.Buttons;
-        sceDisplayWaitVblankStart();
-    }
-}
-

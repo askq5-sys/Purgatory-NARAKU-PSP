@@ -16,6 +16,8 @@ static __attribute__((noinline)) void laser_trail_memset_discard_result(
 #include "laser_chase_trail.h"
 #undef memset
 
+static int g_ambush_walk_started;   /* Map034 walk-in, tick_ambush_walk_in() */
+
 static void clear_event_routes(void)
 {
     laser_chase_reset();
@@ -27,6 +29,7 @@ static void clear_event_routes(void)
     int i;
     free(g_player_route.records);memset(&g_player_route,0,sizeof(g_player_route));
     g_ambush_reveal_started = 0;
+    g_ambush_walk_started = 0;
     for(i=0;i<MAX_EVENT_ID;++i) {
         free(g_routes[i].records);memset(&g_routes[i],0,sizeof(EventRoute));
         g_event_jump_height[i]=0;g_event_opacity[i]=255;g_event_through[i]=0;g_event_direction[i]=-1;g_event_direction_fix[i]=0;g_event_erased[i]=0;
@@ -67,6 +70,7 @@ static void tick_event_routes(const MapState *m)
         }
         while(r->records && budget-->0) {
             const uint8_t *p;int code,n;
+            r->index=laser_chase_index(m->id,id,r->count,r->index);
             if(r->index>=r->count) {
                 if((r->flags&1) && r->count) {r->index=0;break;}
                 free(r->records);memset(r,0,sizeof(*r));break;
@@ -143,23 +147,6 @@ static void tick_event_routes(const MapState *m)
                     if(!(pass_mask_at(m,x,y)&bit) || !(pass_mask_at(m,nx,ny)&reverse) || vm_event_blocks_except(m,nx,ny,id)) {
                         r->dx=r->dy=0;
                         if (!(r->flags & 2)) {
-#ifdef NARAKU_ROUTE_TRACE
-                            /* Debug only: independent actors must not invalidate
-                             * each other's blocked-command deduplication. */
-                            static int last_map = -1;
-                            static int last_index[MAX_EVENT_ID];
-                            if (last_map != m->id) {
-                                memset(last_index,0,sizeof(last_index));last_map=m->id;
-                            }
-                            if (last_index[id] != r->index) {
-                                FILE *log=fopen(ASSET_ROOT "route_trace.log","a");
-                                if(log) {
-                                    fprintf(log,"map=%d event=%d blocked step=%d\n",m->id,id,r->index);
-                                    fclose(log);
-                                }
-                                last_index[id]=r->index;
-                            }
-#endif
                             --r->index;
                         }
                         break;
@@ -176,6 +163,8 @@ static void tick_event_routes(const MapState *m)
                     g_s003_player_y>=12 && g_s003_player_y<=16 &&
                     g_s003_player_x>=1 && g_s003_player_x<9)
                     r->total += r->total * (9-g_s003_player_x) / 16;
+                if (m->id == 32 && id == 23 && p[0] == 10)
+                    r->total = laser_chase_pace(r->total);
                 r->remaining=r->total;
                 if(r->remaining>0) {
                     g_event_shift_x[id]+= (float)r->dx/r->total;
@@ -247,6 +236,28 @@ static void tick_s003_autonomous(const MapState *m, float player_x, float player
         }
         return;
     }
+}
+
+/* Map034, the attack from behind: switch 301 shows S-003 (event 51) at
+ * (23,6) while the camera pans right. The PC screen (17 tiles) has that
+ * cell just outside the view; the PSP's 20 tiles showed him appearing in
+ * plain sight. He now starts six cells further right, out of the panned
+ * view, and walks in to his cell (through, so nothing on the way blocks
+ * him), arriving before the message. Only the presentation changes: his
+ * cell, page and chase are the original ones. */
+static void tick_ambush_walk_in(const MapState *m)
+{
+    static const uint8_t walk_in[] = {
+        29,4,0,0,0, 37,0,0,0,0,
+        2,0,0,0,0, 2,0,0,0,0, 2,0,0,0,0, 2,0,0,0,0, 2,0,0,0,0, 2,0,0,0,0,
+        38,0,0,0,0
+    };
+    if (m->id != 34 || g_ambush_walk_started || !g_switches[301] || g_switches[302]) return;
+    g_ambush_walk_started = 1;
+    if (g_routes[51].records) return;
+    g_event_shift_x[51] = 6.0f;
+    if (!start_event_route(m, 51, walk_in, (int)sizeof(walk_in) / 5, 0))
+        g_event_shift_x[51] = 0.0f;
 }
 
 #include "factory_routes.h"
