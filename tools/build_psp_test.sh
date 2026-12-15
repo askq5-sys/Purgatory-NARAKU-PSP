@@ -26,4 +26,4 @@ python3 "$ROOT_DIR/tools/check_eboot_imports.py" EBOOT.PBP
 mkdir -p "$OUT_DIR"
 cp EBOOT.PBP "$OUT_DIR/EBOOT.PBP"
 echo "Test EBOOT (swizzled textures: $SWIZZLE, half tiles: $HALF_TILES, palette fog: $PALETTE_FOG) written to $OUT_DIR/EBOOT.PBP"
-echo "Replace EBOOT.PBP in PSP/GAME/NARAKU; the log is PSP/GAME/NARAKU/naraku_log.txt."
+echo "Replace EBOOT.PBP in your game folder. With logging enabled, naraku_log.txt appears beside it."

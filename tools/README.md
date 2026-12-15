@@ -6,11 +6,17 @@ Scripts that read the PC game take its folder (the one with `data/`, or
 
 ## Build and install
 
+Follow the [build guide](../docs/building.md) for the release configuration.
+Use the packaging tool with a complete release ZIP. The deployment and
+market scripts need a development folder with loose game files.
+
+
 | Script | Purpose |
 | --- | --- |
 | `build_deploy.sh` | Build the EBOOT and install it into a game folder (PPSSPP by default) |
-| `build_market.sh` | Build the compressed release folder `NARAKU_MARKET` |
+| `build_market.sh` | Build a compressed folder, defaulting to the source name plus `_MARKET` |
 | `build_psp_test.sh` | Build a release-compatible test EBOOT with the HUD and the diagnostic log |
+| `package_release.py` | Combine a fresh EBOOT and LED module with XMB media and the asset pack from a local release ZIP |
 | `pack_market_assets.py` | Compress assets for the release; leaves out files the EBOOT never loads |
 | `check_eboot_imports.py` | Refuse EBOOTs that import PSP kernel libraries (black screen on hardware) |
 | `assets_patch.txt` | Assets `build_deploy.sh` copies from the local `assets/` |

@@ -1,8 +1,8 @@
-# UI ideas (planned)
+# UI design notes
 
-Ideas agreed on with the tester on 2026-12-10, to be done one by one. None
-of them is in the original game; each gets a switch in Options so the
-original look stays available. All must keep 60 FPS on a PSP-1000.
+These notes record the original proposals. See [implementation status](#done) for the features that shipped.
+
+The original goal was to keep the game running at 60 FPS on a PSP-1000.
 
 ## In the spirit of the game
 

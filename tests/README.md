@@ -2,14 +2,19 @@
 
 ## Quick checks
 
+Use Bash, Python 3 and a C compiler with UndefinedBehaviorSanitizer support.
+Run these commands from the repository root.
+
 ```bash
-./tests/run_host_checks.sh
+python3 -m pip install -r requirements.txt
+bash tests/run_host_checks.sh
 ```
 
-Needs only a C compiler and Python 3. Runs the tests that use no game data:
-runtime logic extracted from the source (routes, chase contact, saving,
-message windows, pictures, camera clipping…), the build scripts and the
-user-mode link check. Run it before every push.
+These checks run without game data. They cover routes, chases, save menus,
+rendering, asset loading and build scripts. `game_path_test.c` exercises
+renamed folders, spaces, device prefixes, missing launch paths and length
+limits. The [PSP job](../.github/workflows/host.yml) separately builds the
+EBOOT and LED module and checks imports.
 
 ## All checks
 
@@ -20,9 +25,9 @@ user-mode link check. Run it before every push.
 Also runs the tests that read the converted game and the PC version. It
 needs:
 
-- `assets/` in the repository with the unpacked game files, for example a
-  copy of the installed PPSSPP `NARAKU/assets` folder (plain files, not the
-  `.z` market build);
+- `assets/` in the repository with the unpacked game files, for example the
+  loose files from a development installation. A release folder with only
+  `assets.pak` is insufficient;
 - the PC version (its `data/` and `img/` folders) in `$NARAKU_ORIGINAL`,
   `original/` inside the repository or `original/` next to it;
 - Python packages from `requirements.txt` (Pillow, numpy).
