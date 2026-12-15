@@ -209,7 +209,7 @@ static void save_slot_path(int slot, char *path, size_t path_size)
 {
     if (slot < 1) slot = 1;
     if (slot > SAVE_SLOT_COUNT) slot = SAVE_SLOT_COUNT;
-    snprintf(path, path_size, ROOT "save%02d.bin", slot);
+    snprintf(path, path_size, "save%02d.bin", slot);
 }
 
 static int save_slot_exists(int slot)

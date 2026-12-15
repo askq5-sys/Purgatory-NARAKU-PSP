@@ -27,8 +27,8 @@
 #endif
 
 #define DIAG_RING_BYTES (128 * 1024)
-#define DIAG_LOG_PATH "ms0:/PSP/GAME/" NARAKU_GAME_DIR "/naraku_log.txt"
-#define DIAG_PREV_PATH "ms0:/PSP/GAME/" NARAKU_GAME_DIR "/naraku_log_prev.txt"
+#define DIAG_LOG_PATH game_log
+#define DIAG_PREV_PATH game_prev_log
 
 /* Options > Debug mode turns the log, the perf HUD and screenshots on or
  * off at run time (runtime/input.inc keeps the choice). Until the settings

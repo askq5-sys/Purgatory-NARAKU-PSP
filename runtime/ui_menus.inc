@@ -214,11 +214,11 @@ static const char *slot_confirm_label(int id)
 static int ui_delete_save_files(void)
 {
     char path[192];int slot,failed=0;
-    if(remove(PROGRESS_PATH)!=0 && errno!=ENOENT)failed=1;
+    if(game_remove(PROGRESS_PATH)!=0 && errno!=ENOENT)failed=1;
     slot_meta_forget(0);
     for(slot=1;slot<=SAVE_SLOT_COUNT;++slot) {
         save_slot_path(slot,path,sizeof(path));
-        if(remove(path)!=0 && errno!=ENOENT)failed=1;
+        if(game_remove(path)!=0 && errno!=ENOENT)failed=1;
     }
     return !failed;
 }
@@ -1384,7 +1384,7 @@ static int ui_save_load_scene(
                 else {
                     char path[192];
                     save_slot_path(slot, path, sizeof(path));
-                    if (remove(path) == 0 || errno == ENOENT) play_se_async(SE_UI_OK_PATH);
+                    if (game_remove(path) == 0 || errno == ENOENT) play_se_async(SE_UI_OK_PATH);
                     else play_se_async(SE_UI_BUZZER_PATH);
                     slot_meta_forget(slot);
                     meta[slot - 1].state = 0;

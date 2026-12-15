@@ -286,9 +286,11 @@ Both scripts stop if the EBOOT imports PSP kernel libraries
 (`tools/check_eboot_imports.py`): such an EBOOT runs in PPSSPP but shows a
 black screen on a real PSP.
 
-The market build is produced in `NARAKU_MARKET` on the PC, while its EBOOT
-uses the game root `PSP/GAME/NARAKU`. Rename the folder to `NARAKU` when
-installing it on a PSP or PPSSPP device. Keep the EBOOT and compressed
+In 1.7.17 the game finds its files next to the launched EBOOT. On PSP put
+the game folder under `PSP/GAME/`. In PPSSPP extract the complete ZIP to
+a writable folder and launch its EBOOT. Update in place to keep saves,
+or copy saveXX.bin, progress.bin and config.bin to the new folder.
+Keep the EBOOT, naraku_led.prx and compressed
 `assets` folder together. Restart the game after updating and load an
 in-game save. Avoid emulator savestates created with an older executable.
 

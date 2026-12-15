@@ -29,7 +29,12 @@
 #include <pspthreadman.h>
 typedef SceUID PackFd;
 #define PACK_BAD_FD(fd) ((fd) < 0)
-#define pack_os_open(path) sceIoOpen((path), PSP_O_RDONLY, 0)
+#include "game_path.h"
+static PackFd pack_os_open(const char *name)
+{
+    char path[GAME_PATH_CAP];
+    return game_path(path, name) ? sceIoOpen(path, PSP_O_RDONLY, 0) : -1;
+}
 #define pack_os_close(fd) sceIoClose(fd)
 static SceUID g_pack_lock = -1;
 static int pack_os_pread(PackFd fd, void *buf, uint32_t n, uint32_t at)

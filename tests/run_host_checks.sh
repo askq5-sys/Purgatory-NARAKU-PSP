@@ -7,7 +7,7 @@ TEST_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEST_DIR"' EXIT
 cc -std=c99 -Wall -Wextra -Werror -fsanitize=undefined "$ROOT_DIR/tests/player_animation_test.c" -o "$TEST_DIR/player_animation_test"
 "$TEST_DIR/player_animation_test"
-for c in test_audit_158 test_laser_chase_154; do
+for c in game_path_test test_audit_158 test_laser_chase_154; do
     cc -std=gnu11 -O1 -I"$ROOT_DIR" "$ROOT_DIR/tests/$c.c" -o "$TEST_DIR/$c" -lm
     "$TEST_DIR/$c"
 done

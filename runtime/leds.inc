@@ -28,7 +28,7 @@ static int leds_thread(SceSize args, void *argp)
 
 static void leds_init(void)
 {
-    SceUID mod = sceKernelLoadModule(ROOT "naraku_led.prx", 0, NULL);
+    SceUID mod = sceKernelLoadModule(game_led, 0, NULL);
     int status = 0, started = -1;
     if (mod >= 0) started = sceKernelStartModule(mod, 0, NULL, &status, NULL);
     g_leds_ready = mod >= 0 && started >= 0;

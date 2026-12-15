@@ -6,7 +6,6 @@
  * a picture of a graphics problem instead of a photo of the screen. */
 #ifdef NARAKU_DIAG_LOG
 #define DIAG_SHOT_BUTTONS (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)
-#define DIAG_SHOT_DIR "ms0:/PSP/GAME/" NARAKU_GAME_DIR "/"
 
 static unsigned int g_diag_shot_last_buttons;
 static int g_diag_shot_number;
@@ -23,7 +22,7 @@ static int diag_shot_writer(SceSize args, void *argp)
     (void)args;
     for (; g_diag_shot_number < 1000 && !f; ++g_diag_shot_number) {
         FILE *probe;
-        snprintf(path, sizeof(path), DIAG_SHOT_DIR "shot_%03d.bmp", g_diag_shot_number);
+        snprintf(path, sizeof(path), "shot_%03d.bmp", g_diag_shot_number);
         probe = fopen(path, "rb");
         if (probe) { fclose(probe); continue; }
         f = fopen(path, "wb");

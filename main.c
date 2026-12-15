@@ -15,12 +15,30 @@
 #include <stdlib.h>
 #include <string.h>
 #include <malloc.h>
+#include "runtime/game_path.h"
 #include "runtime/perf_probe.h"
 #include "runtime/pad_input.h"
 #include "runtime/asset_pack.h"
 /* Assets come from assets/assets.pak when there is one (one open for the
  * whole folder); anything it does not hold is opened from the folder. */
-static FILE *pack_folder_fopen(const char *path, const char *mode) { return fopen(path, mode); }
+static int has_local_data(void)
+{
+    SceIoStat info;
+    return sceIoGetstat("./assets/assets.pak", &info) >= 0 ||
+           sceIoGetstat("./assets", &info) >= 0;
+}
+
+static int game_remove(const char *name)
+{
+    char path[GAME_PATH_CAP];
+    return game_path(path, name) ? remove(path) : -1;
+}
+
+static FILE *pack_folder_fopen(const char *name, const char *mode)
+{
+    char path[GAME_PATH_CAP];
+    return game_path(path, name) ? fopen(path, mode) : NULL;
+}
 static FILE *pack_fopen(const char *path, const char *mode)
 {
     FILE *f = pack_open_entry(path, mode);
@@ -155,13 +173,9 @@ PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER);
 #define SCENE_OPTIONS 5
 #define SCENE_TITLE 6
 
-#ifndef NARAKU_GAME_DIR
-#define NARAKU_GAME_DIR "NARAKU"
-#endif
-#define ROOT "ms0:/PSP/GAME/" NARAKU_GAME_DIR "/"
-#define ASSET_ROOT ROOT "assets/"
-#define CONFIG_PATH ROOT "config.bin"
-#define PROGRESS_PATH ROOT "progress.bin"
+#define ASSET_ROOT "assets/"
+#define CONFIG_PATH "config.bin"
+#define PROGRESS_PATH "progress.bin"
 #define COMMON_VM_PATH ASSET_ROOT "common_vm.bin"
 #define UI_DATA_PATH ASSET_ROOT "ui060.bin"
 #define UI_ICONSET_PATH ASSET_ROOT "ui_iconset.rgba4444"
@@ -486,7 +500,8 @@ int main(int argc, char *argv[])
     SceCtrlData pad;
     uint32_t prev_buttons = 0;
 
-    (void)argc;
+    if (!game_dir_init(argc > 0 && argv ? argv[0] : NULL, has_local_data))
+        fatal_error("Game path too long. Move the game to a shorter folder.");
 #ifdef NARAKU_PERF_HUD
     g_perf_main_thid = sceKernelGetThreadId();
 #endif
@@ -499,7 +514,6 @@ int main(int argc, char *argv[])
         DIAG_LOG("asset pack: %u files%s", packed, packed ? "" : " (none, assets are read from the folder)");
         (void)packed;
     }
-    (void)argv;
     leds_init();
 
     /* Homebrew starts at 222 MHz; the full 333 MHz leaves headroom for zlib
@@ -534,7 +548,13 @@ int main(int argc, char *argv[])
 
     boot_diag("06 loading Enri atlas");
     char_atlas = g_char_half = load_char_half(CHAR_ATLAS_PATH);
-    if (!char_atlas) fatal_error("Could not load enri_atlas.rgba8888");
+    if (!char_atlas) {
+        char message[GAME_PATH_CAP + 160];
+        snprintf(message, sizeof(message),
+                 "Could not load Enri. Check game data:\n%sassets/assets.pak\n"
+                 "Extract the complete ZIP next to EBOOT.PBP.", game_dir);
+        fatal_error(message);
+    }
     boot_diag("06a Enri atlas loaded");
     g_ui_char_atlas = char_atlas;
 

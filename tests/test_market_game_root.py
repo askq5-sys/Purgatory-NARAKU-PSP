@@ -14,7 +14,8 @@ class MarketGameRootTests(unittest.TestCase):
         script = (ROOT / "tools/build_market.sh").read_text()
         self.assertIn('set(NARAKU_GAME_DIR "NARAKU" CACHE STRING', cmake)
         self.assertIn('NARAKU_GAME_DIR=\\"${NARAKU_GAME_DIR}\\"', cmake)
-        self.assertIn('#define ROOT "ms0:/PSP/GAME/" NARAKU_GAME_DIR "/"', source)
+        self.assertIn('game_dir_init(argc > 0 && argv ? argv[0] : NULL', source)
+        self.assertLess(source.index('game_dir_init('), source.index('pack_init(ASSET_ROOT)'))
         self.assertIn('-DNARAKU_GAME_DIR=NARAKU', script)
         self.assertNotIn('GAME_DIR_NAME=', script)
 
