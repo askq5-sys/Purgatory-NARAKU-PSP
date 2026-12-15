@@ -33,3 +33,12 @@ jobs:
           '
           test -s build/naraku_led.prx
           python3 tools/check_eboot_imports.py build/EBOOT.PBP
+      - name: Save PSP binaries for testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: naraku-psp
+          path: |
+            build/EBOOT.PBP
+            build/naraku_led.prx
+          if-no-files-found: error
+          retention-days: 7
