@@ -19,6 +19,9 @@ int main(void)
     assert(!strcmp(game_dir, "ef0:/PSP/GAME/Alt/"));
     assert(game_dir_init("EBOOT.PBP", local) && !strcmp(game_dir, "./"));
     assert(game_dir_init(NULL, absent) && !strcmp(game_dir, GAME_DEFAULT_DIR));
+    assert(game_dir_init("host0:/Games/Purgatory -NARAKU-/EBOOT.PBP", absent));
+    assert(game_path(path, "config.bin"));
+    assert(!strcmp(path, "host0:/Games/Purgatory -NARAKU-/config.bin"));
     memset(oversized, 'x', sizeof(oversized));
     oversized[sizeof(oversized)-2] = '/';
     oversized[sizeof(oversized)-1] = 0;

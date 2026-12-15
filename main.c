@@ -552,7 +552,7 @@ int main(int argc, char *argv[])
         char message[GAME_PATH_CAP + 160];
         snprintf(message, sizeof(message),
                  "Could not load Enri. Check game data:\n%sassets/assets.pak\n"
-                 "Extract the complete ZIP next to EBOOT.PBP.", game_dir);
+                 "Keep the assets folder next to EBOOT.PBP.", game_dir);
         fatal_error(message);
     }
     boot_diag("06a Enri atlas loaded");
