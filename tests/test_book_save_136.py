@@ -25,6 +25,7 @@ static void *g_ui_char_atlas;
 #define PSP_CTRL_TRIANGLE 256
 #define PSP_CTRL_SQUARE 512
 #include <errno.h>
+#define game_remove remove  /* host stub uses absolute paths */
 #define SE_UI_OK_PATH "ok"
 #define ui_panel(...) ((void)0)
 #define ui_dialog_button(...) ((void)0)
