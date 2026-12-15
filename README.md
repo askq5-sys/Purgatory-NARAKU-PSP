@@ -2,7 +2,12 @@
 
 An unofficial PSP homebrew port of Purgatory -NARAKU-.
 
-## Latest release: 1.7.15
+## Latest release - [1.7.16](https://github.com/askq5-sys/Purgatory-NARAKU-PSP/releases/tag/v1.7.16)
+
+Download **NARAKU_PSP_1.7.16.zip** from the release assets. Copy the
+`NARAKU` folder to `PSP/GAME/`. When updating, back up your saves first.
+Keep `saveXX.bin` and `config.bin` and replace the game files, including
+the entire `assets` subfolder.
 
 The port implements Enri's and Will's stories, the ending routes,
 secret-route events, and bonus areas. The developer has completed
@@ -24,6 +29,15 @@ as a guarantee that every branch is free of bugs.
 - Save-file deletion with confirmation in all five languages.
 - Settings values aligned to a shared right edge.
 - Compressed market build for smaller texture and audio assets.
+
+## Changes in 1.7.16
+
+- Updated the title screen, PSP menu artwork and save previews.
+- Added confirmation for overwrites and individual slot deletion with Triangle.
+- Added analog calibration, dead zone settings and optional screen effects.
+- Adjusted the Map032 pursuit and updated Russian dialogue and artwork.
+
+[Release notes and build details](docs/releases/1.7.16.md)
 
 ## Changes in 1.7.15
 
@@ -110,6 +124,22 @@ Options > Debug mode turns on the perf HUD, the diagnostic log
 `naraku_log_prev.txt`) and screenshots with L + R (`shot_NNN.bmp`). It is
 off in release builds and on in test builds (`tools/build_psp_test.sh`)
 until the option is changed.
+
+## Rebuilding the 1.7.16 package
+
+Check out tag `v1.7.16` for the release source. The PSP job in
+`.github/workflows/host.yml` builds the executable and LED module.
+For the original game data and XMB media, use your local 1.7.16 archive.
+From a current checkout containing the packaging tool, run
+
+```bash
+python3 tools/package_release.py build NARAKU_PSP_1.7.16.zip rebuilt.zip
+```
+
+The build directory must contain `EBOOT.PBP` and `naraku_led.prx`.
+This command preserves the newly built program and its metadata. It reuses
+the release media and asset pack without importing saves or configuration.
+A different SDK, build date or Git revision can change the executable bytes.
 
 ## Installation and builds
 

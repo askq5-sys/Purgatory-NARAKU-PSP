@@ -11,7 +11,7 @@ for c in test_audit_158 test_laser_chase_154; do
     cc -std=gnu11 -O1 -I"$ROOT_DIR" "$ROOT_DIR/tests/$c.c" -o "$TEST_DIR/$c" -lm
     "$TEST_DIR/$c"
 done
-for t in prepare_title routes inventory_snapshot market_game_root market_asset_pack pcm_reader_host \
+for t in map095_routes prepare_title routes inventory_snapshot market_game_root market_asset_pack pcm_reader_host \
          user_mode_link visible_tile_range book_save_136 cutscene_position_137 escape_gait \
          factory_depth flashback gallery_door_172 giant_contact_149 killer_contact \
          note_mask_136 notification_pause rope_138 save_preview_159 save_preview_170 \
